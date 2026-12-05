@@ -20,296 +20,147 @@ FILE_NAME = "00-readme.md"
 class FolderGuide:
     path: str
     title: str
-    purpose: str
-    belongs: tuple[str, ...]
-    not_belongs: tuple[str, ...]
-    organize: tuple[str, ...]
-    search: str
+    lines: tuple[str, ...]
 
 
+# Short guides for the object model (docs/target-layout.md). The camera roll
+# gets no guide on purpose: it holds only media named by date.
 GUIDES: tuple[FolderGuide, ...] = (
     FolderGuide(
         "data",
         "data",
-        "Canonical home for valuable human-managed files.",
         (
-            "Personal records, work material, media, libraries, shared files, imports, archives, and templates.",
-            "Files that should be backed up, reviewed, or intentionally retained.",
+            "Valuable files only: what lives here is meant to be kept and backed up.",
+            "Domains: `inbox`, `personal`, `work`, `community`, `technology`, `library`, `media`, `shared`, `templates`, `archive`. They are expensive to rename and cheap to fill.",
+            "Code lives in `~/dev`; temporary, generated, and rebuildable files in `~/scratch`.",
+            "No secrets here: passwords, keys, and recovery codes go in a password manager.",
         ),
-        (
-            "Source repositories that belong in `~/dev`.",
-            "Temporary or rebuildable work that belongs in `~/scratch`.",
-            "Linux application state such as `.config`, `.local`, and `.cache`.",
-        ),
-        (
-            "Choose the domain first: personal, work, media, library, technology, community, projects, shared, archive, or imports.",
-            "Use inbox only as a temporary landing area.",
-            "Keep imports separate until reviewed.",
-        ),
-        "Search by domain first, then by person, project, institution, device, or date.",
     ),
     FolderGuide(
         "data/inbox",
         "inbox",
-        "Temporary landing area for files that have not been classified yet.",
         (
-            "New downloads, scans, mobile imports, and migration conflicts.",
-            "Files whose final domain is not yet clear.",
+            "Intake only: files wait here until they have a home.",
+            "`00-review` holds things waiting for a decision, such as media without a real date.",
+            "Empty it regularly: move each file into its object, or create a new object for it.",
+            "Downloads land in `~/scratch/downloads`, not here.",
         ),
-        (
-            "Long-term archives.",
-            "Finished work.",
-            "Files that already have a clear target folder.",
-        ),
-        (
-            "Review this area regularly.",
-            "Move files into final domains after classification.",
-            "Do not use review folders as permanent storage.",
-        ),
-        "Search here when you remember importing something but not where it was finally moved.",
     ),
     FolderGuide(
         "data/personal",
         "personal",
-        "Private life records and non-work domains.",
         (
-            "Personal administration, family and friends, places, finance, health, and private records.",
-            "Files that belong to a person outside professional project context.",
+            "One folder per object: a thing with a life that accumulates papers (a car, a bank account, a home, a phone line, a purchase with a warranty).",
+            "Classes are English and lowercase: `identity`, `taxes`, `profession`, `freelance`, `jobs`, `banks`, `homes`, `vehicles`, `services`, `health`, `purchases`, `events`, `travel`, `family`, `call-recordings`.",
+            "Names inside an object are free, in the language that reads best, spaces included.",
+            "Inside an object files stay flat, with the ISO date first when they have one. A subfolder only above 15-20 files or for a clear phase.",
+            "Taxes go by year in `taxes`; a story that crosses several objects goes in `events`.",
+            "No `admin`, `misc`, `other`, `documents`: a file without an obvious home is a new object or stays in `inbox`.",
         ),
-        (
-            "Professional project material.",
-            "Reusable libraries such as books, fonts, software installers, or media collections.",
-            "Temporary imports.",
-        ),
-        (
-            "Use admin for official records and paperwork.",
-            "Use places for homes and physical locations.",
-            "Use people for family and friend related records.",
-        ),
-        "Search by person, institution, place, year, vehicle, or document type.",
     ),
     FolderGuide(
-        "data/personal/admin",
-        "personal admin",
-        "Official personal records, contracts, identity documents, taxes, and civic paperwork.",
+        "data/personal/taxes",
+        "taxes",
         (
-            "Identity, taxes, health, banking, residence, legal, vehicles, telecom, career, education, warranties, and social security.",
-            "Documents that prove something or may be needed for administration.",
+            "One folder per year, the way an accountant asks for them: `2025/`.",
+            "The year is the year of the document: a return filed in 2021 goes in `2021/`.",
+            "Payment receipts, income statements, returns, social-security contributions, and the year's deductible expenses live together.",
         ),
+    ),
+    FolderGuide(
+        "data/personal/events",
+        "events",
         (
-            "Casual notes.",
-            "Work project files.",
-            "Media files unless they are evidence or supporting scans.",
+            "One dated folder per event that crosses several objects: `2024-05 lost wallet`.",
+            "The event keeps its whole story together (police report, duplicate cards, letters) instead of splitting it across objects.",
+            "Name: `YYYY-MM` or `YYYY-MM-DD`, then a short description.",
         ),
+    ),
+    FolderGuide(
+        "data/personal/call-recordings",
+        "call recordings",
         (
-            "Prefer institution and topic folders over file type folders.",
-            "Use year folders where fiscal or administrative periods matter.",
-            "Keep scans in review until classified.",
+            "One folder per year: `2026/`.",
+            "Name: `YYYY-MM-DD_HH-MM-SS_<contact>[_in|_out].ext`, local time, so a listing sorted by name is chronological.",
+            "The contact is a readable name or the number; `_in` or `_out` when the direction is known.",
         ),
-        "Search by institution, tax year, document type, account, vehicle, or credential.",
     ),
     FolderGuide(
         "data/work",
         "work",
-        "Professional, freelance, client, and operational work material.",
         (
-            "Work administration, client files, project files, professional reference, and work archives.",
-            "Files whose primary meaning is professional activity.",
+            "One folder per client: `contract`, `invoices`, `expenses`, `projects`, `shares`.",
+            "`projects`: one folder per job, named with the job code when one exists; numbered phases inside (`10-inputs` ... `50-deliverables`).",
+            "`reference`: catalogs, standards, laws, publications, templates, and tools shared by all clients.",
+            "Personal records stay in `personal`, even when work needs them.",
         ),
-        (
-            "Personal official records unless linked for convenience.",
-            "Generic technology notes or source repositories.",
-            "Private media libraries.",
-        ),
-        (
-            "Keep administration separate from project execution.",
-            "Use one folder per client or project.",
-            "Archive obsolete work in context.",
-        ),
-        "Search by client, project, fiscal year, job code, or work provider.",
-    ),
-    FolderGuide(
-        "data/media",
-        "media",
-        "Personal media libraries and authored media work.",
-        (
-            "Photos, audio, video, recordings, exports, and media project libraries.",
-            "Files primarily consumed or edited as media.",
-        ),
-        (
-            "Work project evidence unless it belongs inside a work project.",
-            "Software installers and books.",
-            "Temporary render caches.",
-        ),
-        (
-            "Keep originals, exports, and application libraries separate.",
-            "Keep rebuildable caches in `~/scratch`.",
-            "Use event/date folders where date is the natural handle.",
-        ),
-        "Search by event date, album name, app name, camera/source, or project title.",
-    ),
-    FolderGuide(
-        "data/library",
-        "library",
-        "Reusable reference libraries and collections.",
-        (
-            "Books, manuals, fonts, software packages, games, travel maps/guides, and reusable reference material.",
-            "Material meant to be reused or consulted repeatedly.",
-        ),
-        (
-            "Personal official records.",
-            "Active work project files.",
-            "Temporary downloads.",
-        ),
-        (
-            "Keep app-managed libraries explicit.",
-            "Separate usable assets from archives and license-review material.",
-            "Use topic or collection folders instead of extension folders.",
-        ),
-        "Search by title, author, software name, font family, game system, or manual topic.",
     ),
     FolderGuide(
         "data/technology",
         "technology",
-        "Technology administration, devices, network, services, servers, and technical reference.",
         (
-            "Licenses, device notes, network configs, server notes, service records, and reusable technical reference.",
-            "Technology-related documents that are not source repositories.",
+            "Classes: `devices`, `network`, `servers`, `services`, `security`, `reference`, `archive`. No numbers, no `admin`.",
+            "One folder per device, host, or service.",
+            "No secrets: keys, passwords, and recovery codes go in a password manager. Files encrypted by their own tool are the exception.",
+            "Maintained scripts and configs belong in a repository under `~/dev`; installers in `library/software`.",
         ),
-        (
-            "Code projects, which belong in `~/dev`.",
-            "Personal official records unless they are device or service documents.",
-            "Temporary diagnostics after they have been processed.",
-        ),
-        (
-            "Separate devices, network, servers, services, and reference.",
-            "Keep scripts under source control when they are maintained code.",
-            "Archive old device or service material in context.",
-        ),
-        "Search by device model, hostname, service name, vendor, serial number, or date.",
     ),
     FolderGuide(
-        "data/projects",
-        "projects",
-        "Preserved project artifacts that are not active source repositories.",
+        "data/library",
+        "library",
         (
-            "Release artifacts, generated assets, project documentation, and outputs worth keeping.",
-            "Files valuable outside the active repo.",
+            "Material to consult and reuse: `books`, `fonts`, `games`, `software`, `travel`.",
+            "Let app-managed libraries (an e-book manager, for example) own their folder.",
+            "`travel`: one folder per trip with maps and guides, such as `2025-06-mountain-hike`; tickets and bookings go in `personal/travel`.",
         ),
+    ),
+    FolderGuide(
+        "data/media",
+        "media",
         (
-            "Active source code repositories, which belong in `~/dev`.",
-            "Build directories and rebuildable artifacts.",
-            "Temporary experiments.",
+            "`photos`: camera roll, RAW, albums, screenshots.",
+            "`audio`: `music` is other people's albums, `music-projects` is own work.",
+            "`video`: `movies`, `screencasts`, `projects` (caches and proxies stay in `~/scratch`).",
+            "`recordings`: audio and voice recordings, by year.",
+            "Media and recordings are named date first: `YYYY-MM-DD_HH-MM-SS[_tag].ext`.",
         ),
+    ),
+    FolderGuide(
+        "data/media/photos",
+        "photos",
         (
-            "Use one folder per project.",
-            "Keep release artifacts under release folders.",
-            "Keep rebuildable outputs in `~/scratch` unless they must be preserved.",
+            "`camera-roll/YYYY/YYYY-MM-DD_HH-MM-SS[_tag].ext`, local time: a listing sorted by name is chronological.",
+            "Tags: `screenshot`, `pano`, `night`, `portrait`, `long-exposure`, `raw`, `edit`, `motion`; a clash gets `_2`.",
+            "Files without a real date go to `inbox/00-review`, never to a year guessed from the file date.",
+            "`screenshots`: every screenshot, by year (`YYYY/YYYY-MM-DD_HH-MM-SS.png`).",
+            "`raw` and `albums` for RAW sets and curated albums; `00-review` for photos still to sort.",
         ),
-        "Search by project name, release date, platform, or artifact name.",
     ),
     FolderGuide(
         "data/shared",
         "shared",
-        "Files intentionally prepared for other people or publication.",
         (
-            "Outgoing files, published packages, one-off shared folders, and shared archives.",
-            "Material whose main purpose is transfer or distribution.",
+            "One dated folder per share: `YYYY-MM-DD - recipient - subject`.",
+            "Copies prepared for someone else; the originals stay in their domain.",
+            "Delete a share once it is no longer needed; nothing here should be the only copy.",
         ),
-        (
-            "Canonical originals that belong in a domain folder.",
-            "Private records.",
-            "Temporary download staging.",
-        ),
-        (
-            "Keep canonical originals elsewhere and shared copies here only when useful.",
-            "Use recipient, project, or shared date names.",
-            "Move stale shares to archive or remove after confirmation.",
-        ),
-        "Search by recipient, shared date, project, or published item name.",
     ),
     FolderGuide(
         "data/archive",
         "archive",
-        "Long-term storage for obsolete material that no longer belongs in an active domain.",
         (
-            "Historical domains, old education material, old work contexts, and retained family or personal archives.",
-            "Material worth keeping but not part of active workflows.",
+            "Finished contexts kept for the record: `personal`, `work`, `education`, `projects`.",
+            "`projects`: finished side projects and their releases; their code stays in `~/dev`.",
+            "Not for current files, and not for files nobody has decided about yet (those stay in `inbox`).",
         ),
-        (
-            "Current records.",
-            "Unclassified imports.",
-            "Files kept only because deletion has not been reviewed.",
-        ),
-        (
-            "Prefer contextual archives before using the global archive.",
-            "Use this area for whole historical domains or old contexts.",
-            "Keep enough naming context to explain why the material was retained.",
-        ),
-        "Search by old domain, year, organization, course, or person.",
-    ),
-    FolderGuide(
-        "data/imports",
-        "imports",
-        "Historical imports and backup snapshots awaiting review or kept as raw provenance.",
-        (
-            "Old home backups, external disk imports, cloud-drive dumps, and raw migration sources.",
-            "Material that should not be mixed into canonical folders until reviewed.",
-        ),
-        (
-            "Canonical active files.",
-            "Files already classified and moved.",
-            "New everyday downloads.",
-        ),
-        (
-            "Keep each import in its own dated folder.",
-            "Do not reorganize inside imports unless documenting provenance.",
-            "Classify before moving material into canonical domains.",
-        ),
-        "Search by import date, original path, cloud provider, or old folder name.",
-    ),
-    FolderGuide(
-        "data/templates",
-        "templates",
-        "Reusable general templates not owned by a more specific domain.",
-        (
-            "Generic document templates, checklists, and reusable structures.",
-            "Templates that are not specific to a work, personal, or technology domain.",
-        ),
-        (
-            "Domain-specific templates that belong inside that domain.",
-            "Finished documents created from a template.",
-            "Application caches or generated files.",
-        ),
-        (
-            "Prefer domain-local templates when the template only makes sense there.",
-            "Keep general templates named by purpose.",
-            "Document required app or format when it is not obvious.",
-        ),
-        "Search by template purpose, application, or output type.",
     ),
 )
 
 
 def render(guide: FolderGuide) -> str:
-    lines = [
-        f"# {guide.title}",
-        "",
-        MARKER,
-        "",
-        "## Purpose",
-        "",
-        guide.purpose,
-        "",
-        "## Belongs Here",
-        "",
-    ]
-    lines.extend(f"- {item}" for item in guide.belongs)
-    lines.extend(["", "## Does Not Belong Here", ""])
-    lines.extend(f"- {item}" for item in guide.not_belongs)
-    lines.extend(["", "## How To Organize", ""])
-    lines.extend(f"- {item}" for item in guide.organize)
-    lines.extend(["", "## Search Tips", "", guide.search, ""])
+    lines = [f"# {guide.title}", "", MARKER, ""]
+    lines.extend(f"- {item}" for item in guide.lines)
+    lines.append("")
     return "\n".join(lines)
 
 

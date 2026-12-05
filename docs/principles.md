@@ -9,12 +9,15 @@ Good durable domains:
 
 - `personal`
 - `work`
-- `media`
-- `library`
-- `technology`
 - `community`
-- `projects`
+- `technology`
+- `library`
+- `media`
+- `shared`
 - `archive`
+
+Code is not a domain of `data`: it lives in `~/dev`, and finished side projects
+go to `data/archive/projects`.
 
 Weak top-level domains:
 
@@ -37,38 +40,50 @@ Use a small number of stable roots:
 This keeps backup policy, search behavior, and device migration easier to
 reason about.
 
-## Number Only Workflow Folders
+## Organise By Object
 
-Do not number everything. Numbering is useful when it expresses lifecycle or
-priority.
+Inside a domain, sort by object, not by kind of document. An object is a thing
+with a life that accumulates papers: a car, a bank account, a home, a phone
+line, a client, a purchase with a warranty. Each gets one folder, and its
+papers stay flat inside it with the date first.
 
-Recommended prefixes:
+Sorting by kind (`admin/banking/statements`, `admin/transport/subscriptions`)
+produces deep trees of folders with one or two files, and splits a single story
+across several places. Two exceptions keep the papers where people look for
+them: taxes are filed by year, and an event that touches several objects (a
+lost wallet, a theft) gets its own dated folder.
+
+See [target-layout.md](target-layout.md) for the rules and an example tree.
+
+## Number Only Real Phases
+
+Do not number domains, classes, or objects. Numbers are useful only where order
+is real, such as the phases of a project:
 
 ```text
-00  admin, setup, inbox, review
-10  primary active work
-20  secondary active work or shares
-30  reference
-40  production assets
-50  deliverables or releases
-90  archive
-99  quarantine or conflicts
+10-inputs
+20-design
+30-calculations
+40-drawings
+50-deliverables
 ```
 
-Domain folders such as `personal`, `work`, `media`, and `technology` should
-stay unnumbered.
+`00-review` is the one standing exception: a holding area for files waiting for
+a decision.
 
 ## Archive In Context First
 
 Prefer contextual archives:
 
 ```text
-data/work/clients/example-client/90-archive/
-data/technology/90-archive/retired-device/
+data/technology/archive/retired-device/
 ```
 
-Use the global `data/archive` for whole historical domains or old life contexts
-that no longer fit an active domain.
+A finished object can also simply stay in its class: a sold car in
+`personal/vehicles`, a closed job in its client's `projects`.
+
+Use the global `data/archive` for whole historical domains, old life contexts,
+and finished side projects that no longer fit an active domain.
 
 ## Keep Inboxes Small
 
@@ -85,14 +100,14 @@ snapshots (Btrfs, ZFS), this separation should map onto the snapshot
 boundary itself.
 
 A snapshot of `~` is most useful when it captures only what is small,
-slowly-changing, and not protected by another mechanism — typically the
+slowly-changing, and not protected by another mechanism: typically the
 dotfile region (`~/.config`, `~/.local`, `~/.ssh`, browser profiles).
 Bulk content with its own protection should be excluded from that scope:
 
-- `~/.cache` — regenerable, no value;
-- `~/dev` — git remote is the source of truth;
-- `~/scratch` — disposable by contract;
-- `~/data` — covered by external backup or its own snapshot policy.
+- `~/.cache`: regenerable, no value;
+- `~/dev`: git remote is the source of truth;
+- `~/scratch`: disposable by contract;
+- `~/data`: covered by external backup or its own snapshot policy.
 
 On Btrfs this is realized by making each of those a separate (possibly
 nested) subvolume. See [btrfs-snapshot-strategy.md](btrfs-snapshot-strategy.md)

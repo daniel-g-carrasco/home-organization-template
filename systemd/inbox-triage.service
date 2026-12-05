@@ -1,0 +1,12 @@
+[Unit]
+Description=Filing proposals for the documents in ~/data/inbox
+Documentation=file://%h/dev/home-organization-template/docs/inbox-triage.md
+
+[Service]
+Type=oneshot
+# inbox-triage itself waits until the files stop changing
+ExecStartPre=/usr/bin/sleep 5
+ExecStart=%h/.local/bin/inbox-triage --notify
+# the notification with its buttons runs in its own unit (inbox-triage-ask-*)
+TimeoutStartSec=10min
+Nice=10

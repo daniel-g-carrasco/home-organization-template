@@ -1,0 +1,86 @@
+# Example rules for scripts/inbox-triage. The first matching rule wins.
+#
+# Copy this file to policies/triage-rules.toml and adapt it: the script reads
+# that file when it exists, and this example otherwise.
+#
+#   any  = at least one of these expressions (in the file name or in the text)
+#   all  = all of them are required
+#   none = none of them may appear
+#   dest = folder under ~/data; {year} {month} {date} are the document date
+#
+# Expressions are case-insensitive regular expressions, also searched in the
+# text with spaces removed (OCR and some PDFs print "I R R E V O C A B L E").
+# If a rule uses {year} and the only date is the file's modification time, the
+# file stays in the inbox: better by hand than in the wrong year.
+#
+# Destinations follow docs/target-layout.md. Object folders such as
+# "main-bank" or "family-car" are examples: replace them with your own.
+# Patterns mix English and Italian keywords; add the language of your papers.
+
+# ------------------------------------------------------------------ first of all
+# Documents that mention other things come first: a police report lists the
+# lost bank cards, a utility bill explains how to pay, a phone bill mentions
+# the bank account for direct debit.
+
+[[rule]]
+name = "Police reports"
+any = ['police report', 'crime report', 'report of (theft|loss)', 'denuncia di (furto|smarrimento)', 'verbale di denuncia']
+dest = "personal/events"
+
+[[rule]]
+name = "Phone and internet bills"
+all = ['bill|invoice|bolletta|fattura']
+any = ['mobile (line|plan)', '\bSIM\b', 'broadband', 'fibre|fiber', 'telefonia', 'linea (mobile|fissa)']
+dest = "personal/services/mobile-line"
+
+[[rule]]
+name = "Utility bills"
+any = ['(electricity|gas|water) (bill|supply)', 'energy bill', 'meter reading', 'bolletta', 'fornitura di (energia|gas|acqua)', 'codice POD', '\bPDR\b']
+dest = "personal/homes/main-home"
+
+# ------------------------------------------------------------------ taxes
+[[rule]]
+name = "Tax payment receipts"
+any = ['tax payment (receipt|confirmation)', 'payment receipt.{0,40}tax', '(?<![a-z0-9])F24(?![a-z0-9])', 'quietanza di versamento', 'delega irrevocabile']
+dest = "personal/taxes/{year}"
+
+[[rule]]
+name = "Annual tax return"
+any = ['(income )?tax return', 'self.assessment', 'dichiarazione dei redditi', 'modello 730', 'redditi[ _]?pf']
+dest = "personal/taxes/{year}"
+
+# ------------------------------------------------------------------ work and money
+[[rule]]
+name = "Payslips"
+any = ['payslip', 'pay slip', 'salary statement', 'earnings statement', 'busta paga', 'cedolino']
+dest = "personal/jobs/example-employer"
+
+[[rule]]
+name = "Bank statements"
+any = ['bank statement', 'account statement', 'statement of account', 'estratto (di )?conto']
+none = ['credit card statement']
+dest = "personal/banks/main-bank"
+
+# ------------------------------------------------------------------ health
+[[rule]]
+name = "Prescriptions and medical reports"
+any = ['prescription', 'medical report', 'lab(oratory)? results', 'blood test', 'ricetta (elettronica|medica)', '\breferto\b', 'esami (del sangue|di laboratorio)']
+dest = "personal/health"
+
+# ------------------------------------------------------------------ vehicles, identity, travel
+[[rule]]
+name = "Car tax and inspection"
+any = ['vehicle tax', 'road tax', 'car tax', 'vehicle inspection', 'roadworthiness', 'tassa automobilistica', 'bollo auto', 'certificato di revisione']
+dest = "personal/vehicles/family-car"
+
+[[rule]]
+name = "Travel tickets"
+any = ['boarding pass', 'e-ticket', 'train ticket', '(booking|reservation) confirmation', 'carta d.imbarco', 'conferma (della )?prenotazione', 'biglietto']
+dest = "personal/travel"
+
+# Identity comes after travel: bookings often quote a passport number.
+[[rule]]
+name = "Identity documents"
+any = ['identity card', '\bID card\b', 'passport', 'driving licen[cs]e', "carta d.identit[aà]", 'patente di guida']
+none = ['invoice', 'fattura', 'F24']
+dest = "personal/identity"

@@ -10,7 +10,8 @@ Back up:
 - `data/work`;
 - `data/community`;
 - `data/library`;
-- `data/projects`;
+- `data/technology`;
+- `data/media`;
 - `data/shared`;
 - `data/archive`;
 - `data/templates`.
@@ -21,8 +22,7 @@ Review before normal cloud sync:
 
 - raw photo archives;
 - large media project source files;
-- historical imports;
-- plain-text secrets;
+- plain-text secrets, which do not belong in `data` at all;
 - call recordings or other sensitive recordings;
 - private keys and recovery codes.
 

@@ -1,0 +1,9 @@
+[Unit]
+Description=New documents in ~/data/inbox
+
+[Path]
+PathChanged=%h/data/inbox
+Unit=inbox-triage.service
+
+[Install]
+WantedBy=default.target

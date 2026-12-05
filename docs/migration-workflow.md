@@ -48,7 +48,7 @@ Use move operations only after you have a snapshot or a verified backup.
 If a destination already exists, do not overwrite blindly. Move conflicts to:
 
 ```text
-data/inbox/99-migration-conflicts/
+data/inbox/00-review/migration-conflicts/
 ```
 
 Then inspect them manually.

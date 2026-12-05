@@ -1,0 +1,328 @@
+#!/usr/bin/python3
+"""File the documents that land in ~/data/inbox according to policies/triage-rules.toml.
+
+  inbox-triage              show the proposals (moves nothing)
+  inbox-triage --apply      move the files that have a proposal
+  inbox-triage --notify     notify new proposals; "File them" moves them, the
+                            rest stays in the inbox (used by inbox-triage.service)
+
+For each file in the root of data/inbox (00-review and hidden files excluded):
+extracted text (pdftotext; OCR with tesseract when the PDF is a scan or the
+file is an image; text of docx/odt), document date (from the text, then from
+the name, then from the file date), first matching rule. The destination name
+has the date in front: "YYYY-MM-DD <original name>". Never overwrite: an
+identical file already there is dropped, a different one gets " (2)".
+No data leaves the computer.
+
+Rules: policies/triage-rules.toml if present, otherwise
+policies/triage-rules.example.toml; INBOX_TRIAGE_RULES overrides both.
+OCR languages: INBOX_TRIAGE_OCR_LANGS (tesseract -l syntax, default ita+eng).
+"""
+import hashlib, json, os, re, shutil, subprocess, sys, tempfile, time, tomllib, zipfile
+from datetime import datetime
+from pathlib import Path
+
+HOME = Path.home()
+DATA = HOME / 'data'
+INBOX = DATA / 'inbox'
+REPO = Path(os.path.realpath(__file__)).parent.parent
+DEFAULT_RULES = REPO / 'policies' / 'triage-rules.toml'
+if not DEFAULT_RULES.exists():
+    DEFAULT_RULES = REPO / 'policies' / 'triage-rules.example.toml'
+RULES = Path(os.environ.get('INBOX_TRIAGE_RULES', DEFAULT_RULES))
+STATE = HOME / '.local/state/inbox-triage'
+TESSERACT = shutil.which('tesseract') or '/home/linuxbrew/.linuxbrew/bin/tesseract'
+TESSDATA = HOME / '.local/share/tessdata'
+OCR_LANGS = os.environ.get('INBOX_TRIAGE_OCR_LANGS', 'ita+eng')
+SKIP = {'00-readme.md'}
+PARTIAL = ('.part', '.crdownload', '.partial', '.tmp', '.~tmp')
+SETTLE_SECONDS = 15
+
+# Month names for dates written in words ("3 March 2025", "3 marzo 2025").
+# The Italian names stay: the rules also parse Italian documents.
+MONTHS = {m: i for i, m in enumerate(['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio',
+                                      'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'], 1)}
+MONTHS.update({m: i for i, m in enumerate(['january', 'february', 'march', 'april', 'may', 'june', 'july',
+                                           'august', 'september', 'october', 'november', 'december'], 1)})
+
+
+# ------------------------------------------------------------------ text
+def run(cmd, **kw):
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=180, **kw)
+
+
+def ocr_image(path: Path) -> str:
+    if not Path(TESSERACT).exists():
+        return ''
+    env = dict(os.environ, TESSDATA_PREFIX=str(TESSDATA))
+    r = run([TESSERACT, str(path), '-', '-l', OCR_LANGS], env=env)
+    return r.stdout
+
+
+def text_of(path: Path) -> tuple[str, str]:
+    ext = path.suffix.lower()
+    try:
+        if ext == '.pdf':
+            t = run(['pdftotext', '-l', '3', '-layout', str(path), '-']).stdout
+            if len(t.strip()) >= 80:
+                return t, 'pdf'
+            with tempfile.TemporaryDirectory() as tmp:
+                run(['pdftoppm', '-r', '200', '-l', '2', '-png', str(path), f'{tmp}/p'])
+                t = '\n'.join(ocr_image(p) for p in sorted(Path(tmp).glob('p*.png')))
+            return t, 'ocr'
+        if ext in ('.jpg', '.jpeg', '.png', '.tif', '.tiff', '.webp'):
+            return ocr_image(path), 'ocr'
+        if ext in ('.docx', '.odt'):
+            inner = 'word/document.xml' if ext == '.docx' else 'content.xml'
+            with zipfile.ZipFile(path) as z:
+                return re.sub(r'<[^>]+>', ' ', z.read(inner).decode('utf-8', 'replace')), 'xml'
+        if ext in ('.txt', '.md', '.csv', '.xml', '.eml'):
+            return path.read_text(errors='replace')[:20000], 'txt'
+    except (subprocess.SubprocessError, OSError, zipfile.BadZipFile, KeyError):
+        pass
+    return '', 'none'
+
+
+# ------------------------------------------------------------------ date
+def valid(y, m, d):
+    try:
+        dt = datetime(int(y), int(m), int(d))
+    except ValueError:
+        return None
+    return dt if 2000 <= dt.year <= datetime.now().year + 1 else None
+
+
+# A date printed next to "issue date"-style labels. The labels are Italian
+# ("data di emissione", "in data", ...); add your own language inside the first
+# group without new capturing groups, and keep the day/month/year order.
+KEYDATE = re.compile(r'(data\s+(di\s+)?(emissione|del documento|documento|versamento|pagamento|operazione|'
+                     r'stampa|rilascio|ricezione)|emess[ao] il|rilasciat[ao] il|in data|del giorno|data:)'
+                     r'\D{0,20}?(\d{1,2})[/.-](\d{1,2})[/.-](20\d\d)', re.I)
+
+
+def find_date(text: str, name: str, mtime: float) -> tuple[datetime, str]:
+    """(date, source). Sources, most reliable first: name (complete date), key
+    (date next to "date of issue" and similar), year (only the year in the
+    name), text (first plausible date), file (modification time: unreliable)."""
+    for m in re.finditer(r'(?<!\d)(20\d\d)[-_.](\d\d)[-_.](\d\d)(?!\d)', name):
+        if (dt := valid(*m.groups())):
+            return dt, 'name'
+    for m in re.finditer(r'(?<!\d)(\d{1,2})[-_.](\d{1,2})[-_.](20\d\d)(?!\d)', name):
+        if (dt := valid(m.group(3), m.group(2), m.group(1))):
+            return dt, 'name'
+    for m in KEYDATE.finditer(text[:8000]):
+        if (dt := valid(m.group(6), m.group(5), m.group(4))) and dt <= datetime.now():
+            return dt, 'key'
+    years = [int(y) for y in re.findall(r'(?<!\d)(20[0-3]\d)(?!\d)', name) if 2000 <= int(y) <= datetime.now().year]
+    if years:
+        return datetime(years[0], 1, 1), 'year'
+    pats = (r'(?<!\d)(20\d\d)-(\d\d)-(\d\d)(?!\d)', r'(?<!\d)(\d{1,2})[/.-](\d{1,2})[/.-](20\d\d)(?!\d)')
+    found = []
+    for i, pat in enumerate(pats):
+        for m in re.finditer(pat, text[:6000]):
+            g = m.groups()
+            dt = valid(*g) if i == 0 else valid(g[2], g[1], g[0])
+            if dt and dt <= datetime.now():
+                found.append((m.start(), dt))
+    for m in re.finditer(r'(?<!\d)(\d{1,2})\s+(' + '|'.join(MONTHS) + r')\s+(20\d\d)', text[:6000], re.I):
+        if (dt := valid(m.group(3), MONTHS[m.group(2).lower()], m.group(1))) and dt <= datetime.now():
+            found.append((m.start(), dt))
+    if found:
+        return min(found)[1], 'text'
+    return datetime.fromtimestamp(mtime), 'file'
+
+
+# ------------------------------------------------------------------ rules
+def load_rules():
+    with open(RULES, 'rb') as fh:
+        return tomllib.load(fh)['rule']
+
+
+def found(pat: str, hay: str) -> bool:
+    """Search the text and the text without spaces (OCR and letter-spaced PDFs:
+    "I R R E V O C A B L E")."""
+    if re.search(pat, hay, re.I | re.M):
+        return True
+    squeezed = re.sub(r'\s+', '', pat.replace(r'\s', '').replace(' ', ''))
+    try:
+        return bool(re.search(squeezed, re.sub(r'\s+', '', hay), re.I))
+    except re.error:
+        return False
+
+
+def matches(rule, hay: str) -> bool:
+    for pat in rule.get('all', []):
+        if not found(pat, hay):
+            return False
+    anyp = rule.get('any', [])
+    if anyp and not any(found(p, hay) for p in anyp):
+        return False
+    for pat in rule.get('none', []):
+        if found(pat, hay):
+            return False
+    return bool(anyp or rule.get('all'))
+
+
+def target_name(path: Path, dt: datetime, src: str) -> str:
+    stem = path.name
+    if re.match(r'^20\d\d-\d\d-\d\d', stem) or src in ('year', 'file'):
+        return stem
+    return f'{dt:%Y-%m-%d} {stem}'
+
+
+def candidates():
+    now = time.time()
+    for p in sorted(INBOX.iterdir()):
+        if p.name in SKIP or p.name.startswith('.') or not p.is_file() or p.name.endswith(PARTIAL):
+            continue
+        if now - p.stat().st_mtime < SETTLE_SECONDS:
+            continue
+        yield p
+
+
+def propose():
+    rules = load_rules()
+    out = []
+    for p in candidates():
+        text, how = text_of(p)
+        dt, dsrc = find_date(text, p.name, p.stat().st_mtime)
+        hay = p.name + '\n' + text
+        rule = next((r for r in rules if matches(r, hay)), None)
+        prop = {'file': str(p), 'text': how, 'date': dt.strftime('%Y-%m-%d'), 'date_from': dsrc,
+                'rule': rule['name'] if rule else None, 'dest': None}
+        if rule and dsrc == 'file' and '{' in rule['dest']:
+            prop['rule'] = rule['name'] + ' (uncertain year: file by hand)'
+        elif rule:
+            dest = DATA / rule['dest'].format(year=dt.year, month=f'{dt.month:02}', date=dt.strftime('%Y-%m-%d'))
+            prop['dest'] = str(dest / target_name(p, dt, dsrc))
+        out.append(prop)
+    return out
+
+
+# ------------------------------------------------------------------ actions
+def digest(p: Path) -> str:
+    h = hashlib.blake2b(digest_size=16)
+    with open(p, 'rb') as fh:
+        for c in iter(lambda: fh.read(1 << 20), b''):
+            h.update(c)
+    return h.hexdigest()
+
+
+def move(src: Path, dst: Path) -> str:
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    if dst.exists():
+        if digest(src) == digest(dst):
+            src.unlink()
+            return f'duplicate of {dst}, dropped'
+        n = 2
+        while (cand := dst.with_name(f'{dst.stem} ({n}){dst.suffix}')).exists():
+            n += 1
+        dst = cand
+    os.rename(src, dst) if src.stat().st_dev == dst.parent.stat().st_dev else shutil.move(src, dst)
+    return str(dst)
+
+
+def apply(props):
+    STATE.mkdir(parents=True, exist_ok=True)
+    done = []
+    with open(STATE / 'log.tsv', 'a') as log:
+        for pr in props:
+            if not pr['dest'] or not Path(pr['file']).exists():
+                continue
+            res = move(Path(pr['file']), Path(pr['dest']))
+            log.write(f"{datetime.now():%Y-%m-%d %H:%M:%S}\t{pr['rule']}\t{pr['file']}\t{res}\n")
+            done.append((pr, res))
+    return done
+
+
+def short(p: str) -> str:
+    return p.replace(str(DATA) + '/', '')
+
+
+def show(props):
+    if not props:
+        print('Inbox empty.')
+    for pr in props:
+        name = Path(pr['file']).name
+        if pr['dest']:
+            print(f"{name}\n   -> {short(pr['dest'])}   [{pr['rule']}; date from {pr['date_from']}; text: {pr['text']}]")
+        else:
+            why = pr['rule'] or 'no rule'
+            print(f"{name}\n   -> {why}: stays in inbox   [text: {pr['text']}]")
+
+
+def notify(props):
+    seen_file = STATE / 'notified.json'
+    STATE.mkdir(parents=True, exist_ok=True)
+    try:
+        seen = set(json.loads(seen_file.read_text()))
+    except (OSError, ValueError):
+        seen = set()
+    key = lambda pr: f"{pr['file']}|{Path(pr['file']).stat().st_mtime}"
+    fresh = [pr for pr in props if key(pr) not in seen]
+    if not fresh:
+        return
+    seen_file.write_text(json.dumps(sorted(seen | {key(pr) for pr in props})))
+    # The notification waits for an answer: it runs in its own transient unit,
+    # so the service ends at once and the path unit sees files arriving later.
+    ask = STATE / f'ask-{datetime.now():%Y%m%d-%H%M%S}.json'
+    ask.write_text(json.dumps(props))
+    r = subprocess.run(['systemd-run', '--user', '--collect', '--quiet', f'--unit=inbox-triage-ask-{ask.stem[4:]}',
+                        os.path.realpath(__file__), '--ask', str(ask)], capture_output=True, text=True)
+    if r.returncode != 0:
+        ask_user(props)
+
+
+def ask_user(props):
+    ok = [pr for pr in props if pr['dest']]
+    lines = [f"{Path(pr['file']).name} → {short(str(Path(pr['dest']).parent))}" for pr in ok[:6]]
+    rest = len(props) - len(ok)
+    if rest:
+        lines.append(f'{rest} with no rule: they stay in inbox')
+    actions = ['--action=apply=File them'] if ok else []
+    r = subprocess.run(['notify-send', '--app-name=Inbox', '--icon=folder-documents',
+                        f'{len(props)} documents in inbox', '\n'.join(lines), *actions,
+                        '--action=open=Open inbox'],
+                       capture_output=True, text=True)
+    choice = r.stdout.strip()
+    if choice == 'apply':
+        done = apply(ok)
+        subprocess.run(['notify-send', '--app-name=Inbox', '--icon=folder-documents',
+                        f'Filed {len(done)} documents', '\n'.join(short(res) for _, res in done[:8])])
+    elif choice == 'open':
+        subprocess.Popen(['xdg-open', str(INBOX)])
+
+
+def main():
+    args = set(sys.argv[1:])
+    if not INBOX.is_dir():
+        sys.exit(f'missing {INBOX}')
+    if '--ask' in args:
+        f = Path(sys.argv[sys.argv.index('--ask') + 1])
+        props = json.loads(f.read_text())
+        f.unlink()
+        ask_user([pr for pr in props if Path(pr['file']).exists()])
+        return
+    if '--notify' in args:
+        # Whoever is writing (sync client, scanner, browser) must be done: wait
+        # until no file is newer than SETTLE_SECONDS, at most 10 minutes.
+        deadline = time.time() + 600
+        while time.time() < deadline and any(
+                time.time() - p.stat().st_mtime < SETTLE_SECONDS
+                for p in INBOX.iterdir() if p.is_file() and not p.name.startswith('.')):
+            time.sleep(5)
+    props = propose()
+    if '--notify' in args:
+        notify(props)
+    elif '--apply' in args:
+        for pr, res in apply(props):
+            print(f"{Path(pr['file']).name} -> {short(res)}")
+        left = [pr for pr in props if not pr['dest']]
+        if left:
+            print(f'{len(left)} files without a rule stay in inbox.')
+    else:
+        show(props)
+
+
+if __name__ == '__main__':
+    main()

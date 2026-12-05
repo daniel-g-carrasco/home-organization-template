@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Links the home-layout skill into the skill folders of the AI assistants on
+# this machine, so every session knows where files go.
+#   ~/.claude/skills   Claude Code
+#   ~/.agents/skills   Codex, Copilot CLI, Gemini CLI
+# The skill stays in this repository: a `git pull` updates it everywhere.
+#
+#   scripts/install-llm-skill            install or refresh the links
+#   scripts/install-llm-skill --remove   take them away
+set -euo pipefail
+src="$(cd "$(dirname "$0")/.." && pwd)/llm/skills/home-layout"
+[[ -f "$src/SKILL.md" ]] || { printf 'missing %s/SKILL.md\n' "$src" >&2; exit 1; }
+for dir in "$HOME/.claude/skills" "$HOME/.agents/skills"; do
+  link="$dir/home-layout"
+  if [[ "${1:-}" == "--remove" ]]; then
+    [[ -L "$link" ]] && rm "$link" && printf 'removed %s\n' "$link"
+    continue
+  fi
+  mkdir -p "$dir"
+  if [[ -e "$link" && ! -L "$link" ]]; then
+    printf 'skipped %s: exists and is not a link\n' "$link" >&2
+    continue
+  fi
+  ln -sfn "$src" "$link"
+  printf '%s -> %s\n' "$link" "$src"
+done

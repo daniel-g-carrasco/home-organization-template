@@ -2,19 +2,17 @@
 #
 # Adapt syntax to your backup tool.
 
-# Temporary work
+# Temporary work. Screenshots are not here: they have their own folder,
+# /data/media/photos/screenshots/YYYY, backed up like the camera roll.
 /scratch/
 
-# Historical imports pending review
-/data/imports/
-
-# Large local media that may need a separate backup strategy
+# Large local media that may need a separate backup strategy. Sync the exports
+# (media/photos/albums) and keep the RAW files local; never put a RAW inside
+# albums, keep it in raw/<same album name>/.
 /data/media/photos/raw/
 /data/media/video/projects/*/cache/
 
-# Plain-text secrets should move to a password manager or encrypted vault
-/data/technology/00-admin/security/
-/data/technology/00-admin/licenses/raw-secrets/
+# Secrets do not belong in data at all: keep them in a password manager.
 
 # Sync trash and caches
 **/SyncTrash/

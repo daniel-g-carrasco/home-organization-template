@@ -42,7 +42,7 @@ bookmark_lines=(
   "file://$home/data/media/audio Music"
   "file://$home/data/media/video Videos"
   "file://$home/data/shared Shared"
-  "file://$home/data/projects Projects"
+  "file://$home/data/work Work"
   "file://$home/dev Development"
   "file://$home/scratch Scratch"
 )
@@ -55,7 +55,7 @@ required_dirs=(
   "$home/data/media/audio"
   "$home/data/media/photos"
   "$home/data/media/video"
-  "$home/data/projects"
+  "$home/data/work"
   "$home/dev"
   "$home/scratch"
 )
@@ -70,7 +70,7 @@ XDG_DOCUMENTS_DIR=$home/data/personal
 XDG_MUSIC_DIR=$home/data/media/audio
 XDG_PICTURES_DIR=$home/data/media/photos
 XDG_VIDEOS_DIR=$home/data/media/video
-XDG_PROJECTS_DIR=$home/data/projects
+XDG_PROJECTS_DIR=$home/dev
 
 GTK bookmarks:
 EOF
@@ -87,9 +87,9 @@ backup_file() {
 
 set_projects_dir() {
   if grep -q '^XDG_PROJECTS_DIR=' "$user_dirs"; then
-    sed -i 's|^XDG_PROJECTS_DIR=.*|XDG_PROJECTS_DIR="$HOME/data/projects"|' "$user_dirs"
+    sed -i 's|^XDG_PROJECTS_DIR=.*|XDG_PROJECTS_DIR="$HOME/dev"|' "$user_dirs"
   else
-    printf 'XDG_PROJECTS_DIR="$HOME/data/projects"\n' >> "$user_dirs"
+    printf 'XDG_PROJECTS_DIR="$HOME/dev"\n' >> "$user_dirs"
   fi
 }
 

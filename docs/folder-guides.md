@@ -1,16 +1,16 @@
 # Folder Guides
 
-Important folders can contain a small `00-readme.md` file.
+Important folders can contain a small `00-readme.md` file: a title and three
+to six bullets with the rules of that folder (what an object is there, how
+files are named, where the neighbouring things go).
 
-Use these files to answer:
+Do not put a guide in every small folder or inside objects. Use them where a
+folder is a decision point: the `data` root, the domains, and classes with a
+rule of their own (`personal/taxes` by year, `personal/events`,
+`personal/call-recordings`, `media/photos`). The camera roll gets no guide, so
+it holds only media named by date.
 
-- what belongs here;
-- what does not belong here;
-- how to name or group files;
-- how to find things later.
-
-Do not put a guide in every small folder. Use them where a folder is a decision
-point.
+`templates/folder-readme.md` is a longer shape for hand-written guides.
 
 Install managed guides with:
 

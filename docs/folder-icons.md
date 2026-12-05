@@ -2,7 +2,7 @@
 
 GNOME/Nautilus can show custom icons for normal folders through GIO metadata.
 This is useful when a structured home layout has important roots such as
-`data`, `projects`, `dev`, and `scratch`.
+`data`, `dev`, and `scratch`.
 
 ## Model
 
@@ -36,19 +36,19 @@ The script covers:
 ~/data/media
 ~/data/library
 ~/data/technology
-~/data/projects
 ~/data/shared
 ~/data/archive
-~/data/imports
 ~/data/templates
 ~/dev
 ~/scratch
 ```
 
 It also covers stable second-level folders where the theme has a clear matching
-symbol: downloads, scans, finance, places, media types, books, games, software,
-travel, technology subdomains, shared workflow folders, and archives. It intentionally
-does not assign icons to date/event folders or individual project folders.
+symbol: downloads, the main `personal` classes (identity, taxes, banks, homes,
+health, travel, family, call recordings), work reference, media types and the
+camera roll, books, games, software, travel, technology classes, and archives
+(including `archive/projects`). It intentionally does not assign icons to
+objects, date/event folders, or individual project folders.
 
 The root `~/data` intentionally uses the earth folder icon from the active
 theme. This gives the durable data root a visible symbol while keeping it in the

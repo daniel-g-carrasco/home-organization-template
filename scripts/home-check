@@ -1,0 +1,214 @@
+#!/usr/bin/python3
+"""Read-only health check of the home layout: reports drift, changes nothing.
+
+  scripts/home-check            full report; exit status 1 if something needs attention
+  scripts/home-check --quiet    only the sections with findings
+
+What it looks for (docs/19-object-model.md):
+  roots      unexpected folders or loose files in ~, ~/data, the domain roots, ~/dev
+  state      application state and caches inside ~/data (.claude, __pycache__, ...)
+  secrets    private keys and .env files in ~/data, which is synced to the cloud
+  names      retired folder names (admin, misc, ...), media names off the pattern
+  links      dangling symlinks
+  access     folders that cannot be read (wrong owner or permissions)
+  inbox      files waiting in the inbox root, size of 00-review
+  cloud      parts of ~/data that no sync pair covers (single local copy)
+
+Settings come from policies/home-check.toml next to this script's repository
+(see the example there); without the file the defaults below apply.
+"""
+import fnmatch, json, os, re, sys, time, tomllib
+from pathlib import Path
+
+HOME = Path.home()
+DATA = HOME / 'data'
+REPO = Path(os.path.realpath(__file__)).parent.parent
+QUIET = '--quiet' in sys.argv
+
+DEFAULTS = {
+    'home_roots': ['data', 'dev', 'scratch'],
+    'domains': ['inbox', 'personal', 'work', 'community', 'technology', 'library', 'media',
+                'shared', 'templates', 'archive'],
+    # globs relative to ~/data
+    'allow_loose': [],
+    'allow_state': [],
+    'allow_names': [],
+    'local_only_ok': [],
+    'media_dated': ['media/photos/camera-roll', 'media/photos/screenshots'],
+    'inbox_max_days': 14,
+    # JSON file of the sync client with pairs[].local (set it in the toml)
+    'sync_config': '',
+}
+cfg = dict(DEFAULTS)
+for cand in (REPO / 'policies/home-check.toml',):
+    if cand.is_file():
+        cfg.update(tomllib.load(open(cand, 'rb')))
+
+STATE_DIRS = {'.claude', '.codex', '.config', '.local', '.cache', '__pycache__', 'node_modules', '.ruff_cache',
+              '.mypy_cache', '.pytest_cache', '.venv', 'venv', '.flatpak-builder', '.gradle', '.idea', '.vscode',
+              'SyncTrash', '.Trash-1000'}
+STATE_PREFIX = ('.codex',)
+RETIRED = {'admin', '00-admin', 'misc', 'varie', 'documenti', 'documents', 'stuff', 'other', 'altro', 'nuova cartella',
+           'new folder'}
+SKIP_FILES = {'00-readme.md', '.spola-root', '.directory'}
+DATED = re.compile(r'^\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d(_[a-z-]+)?(_\d+)?\.[a-z0-9]+$')
+KEY = re.compile(rb'-----BEGIN (?:RSA |EC |DSA |OPENSSH )?PRIVATE KEY-----|^\s*PrivateKey\s*=', re.M)
+TEXT_EXT = {'.conf', '.txt', '.env', '.pem', '.key', '.ovpn', '.ini', '.json', '.md', '.yaml', '.yml', '.nmconnection',
+            '.cfg', '.toml', ''}
+
+findings = 0
+
+
+def rel(p: Path) -> str:
+    try:
+        return str(p.relative_to(DATA))
+    except ValueError:
+        return str(p).replace(str(HOME), '~')
+
+
+def allowed(p: Path, key: str) -> bool:
+    r = rel(p)
+    return any(fnmatch.fnmatch(r, g) or r.startswith(g.rstrip('/*') + '/') for g in cfg[key])
+
+
+def section(title: str, items: list[str], hint: str = ''):
+    global findings
+    if not items:
+        if not QUIET:
+            print(f'ok    {title}')
+        return
+    findings += len(items)
+    print(f'CHECK {title}: {len(items)}' + (f'  ({hint})' if hint else ''))
+    for it in items[:12]:
+        print(f'        {it}')
+    if len(items) > 12:
+        print(f'        ... and {len(items) - 12} more')
+
+
+# ---------------------------------------------------------------- roots
+extra = [p.name for p in HOME.iterdir() if p.is_dir() and not p.name.startswith('.') and p.name not in cfg['home_roots']]
+section('folders in ~ besides ' + ', '.join(cfg['home_roots']), extra)
+section('loose files in ~', [p.name for p in HOME.iterdir() if p.is_file() and not p.name.startswith('.')])
+if DATA.is_dir():
+    section('unexpected entries in ~/data',
+            [p.name for p in DATA.iterdir() if p.name not in cfg['domains'] and p.name not in SKIP_FILES
+             and not (p.name == '.cache' and not any(p.iterdir()))])
+    loose = []
+    for d in cfg['domains']:
+        root = DATA / d
+        if root.is_dir() and d != 'inbox':
+            loose += [rel(p) for p in root.iterdir() if p.is_file() and p.name not in SKIP_FILES
+                      and not allowed(p, 'allow_loose')]
+    section('loose files in a domain root', loose, 'each file belongs to an object folder')
+dev = HOME / 'dev'
+if dev.is_dir():
+    section('loose files in ~/dev', [p.name for p in dev.iterdir() if p.is_file()], 'code lives in repositories')
+
+# ---------------------------------------------------------------- one walk of ~/data
+state, secrets, retired, dangling, offpattern, empty = [], [], [], [], [], 0
+dated_roots = [DATA / d for d in cfg['media_dated']]
+unreadable = []
+for d, subs, files in os.walk(DATA, onerror=lambda e: unreadable.append(rel(Path(e.filename)))):
+    p = Path(d)
+    for s in list(subs):
+        q = p / s
+        if s in STATE_DIRS or s.startswith(STATE_PREFIX):
+            if not (s == '.cache' and not any(q.iterdir())) and not allowed(q, 'allow_state'):
+                state.append(rel(q))
+            subs.remove(s)
+            continue
+        # only where the layout is ours: domain/class/object, not inside
+        # projects, archives or media collections that bring their own names
+        parts = q.relative_to(DATA).parts
+        if (s.lower() in RETIRED and len(parts) <= 3 and parts[0] not in ('archive', 'inbox', 'media')
+                and not allowed(q, 'allow_names')):
+            retired.append(rel(q))
+        if q.is_symlink() and not q.exists():
+            dangling.append(rel(q))
+    if not subs and not files:
+        empty += 1
+    for f in files:
+        q = p / f
+        if q.is_symlink():
+            if not q.exists():
+                dangling.append(rel(q))
+            continue
+        if f.endswith('.pyc') and not allowed(q, 'allow_state'):
+            state.append(rel(q))
+        ext = q.suffix.lower()
+        if (ext in TEXT_EXT or f.startswith('id_')) and f not in SKIP_FILES:
+            try:
+                if q.stat().st_size < 20000 and KEY.search(q.read_bytes()):
+                    secrets.append(rel(q))
+            except OSError:
+                pass
+        if ext == '.env' or f == '.env':
+            secrets.append(rel(q) + '  (.env)')
+    for root in dated_roots:
+        if p.parent == root and re.fullmatch(r'\d{4}', p.name):
+            offpattern += [rel(p / f) for f in files if not DATED.match(f) and f not in SKIP_FILES]
+        elif p == root:
+            pass  # undated files may stay in the root of the folder
+section('folders in ~/data that cannot be read', unreadable, 'not checked and probably not synced: fix owner and permissions')
+section('application state or caches inside ~/data', state, 'synced to the cloud for nothing')
+section('private keys or .env files inside ~/data', sorted(set(secrets)), 'belongs in the password manager')
+section('retired folder names', retired, 'no admin/misc: one folder per object')
+section('dangling symlinks', dangling)
+section('media files off the YYYY-MM-DD_HH-MM-SS pattern', offpattern)
+
+# ---------------------------------------------------------------- inbox
+inbox = DATA / 'inbox'
+if inbox.is_dir():
+    now = time.time()
+    old = [f'{p.name}  ({int((now - p.stat().st_mtime) / 86400)} days)' for p in inbox.iterdir()
+           if p.is_file() and p.name not in SKIP_FILES and not p.name.startswith('.')
+           and now - p.stat().st_mtime > cfg['inbox_max_days'] * 86400]
+    section(f"files in the inbox root for more than {cfg['inbox_max_days']} days", old)
+    review = inbox / '00-review'
+    n = sum(len(fs) for _, _, fs in os.walk(review)) if review.is_dir() else 0
+    if n and not QUIET:
+        print(f'info  inbox/00-review holds {n} files waiting for a decision')
+
+# ---------------------------------------------------------------- cloud coverage
+sync = Path(os.path.expanduser(cfg['sync_config'])) if cfg['sync_config'] else None
+if sync and sync.is_file():
+    try:
+        pairs = [Path(p['local']) for p in json.load(open(sync))['pairs']]
+    except (ValueError, KeyError):
+        pairs = []
+    covered = lambda p: any(p == r or r in p.parents for r in pairs)
+    contains_pair = lambda p: any(p in r.parents for r in pairs)
+    uncovered = []
+
+    def visit(p: Path):
+        if covered(p):
+            return
+        if contains_pair(p):
+            for c in sorted(p.iterdir()):
+                if c.is_dir() and not c.is_symlink():
+                    visit(c)
+                elif c.is_file() and c.name not in SKIP_FILES:
+                    uncovered.append(c)
+        else:
+            uncovered.append(p)
+    for d in cfg['domains']:
+        if (DATA / d).is_dir():
+            visit(DATA / d)
+    lines = []
+    for p in uncovered:
+        if any(rel(p) == g or rel(p).startswith(g.rstrip('/') + '/') for g in cfg['local_only_ok']):
+            continue
+        if p.is_dir() and not any(p.rglob('*')):
+            continue
+        lines.append(rel(p))
+    section('parts of ~/data outside every sync pair (single local copy)', lines,
+            'add a pair, or list them in local_only_ok')
+    if not QUIET and cfg['local_only_ok']:
+        print('info  local only by choice: ' + ', '.join(cfg['local_only_ok']))
+elif not QUIET:
+    print('info  no sync configuration found: cloud coverage not checked')
+
+if not QUIET:
+    print(f'info  {empty} empty folders in ~/data')
+print(('nothing to do' if not findings else f'{findings} findings') + f'  [{time.strftime("%Y-%m-%d %H:%M")}]')
+sys.exit(1 if findings else 0)

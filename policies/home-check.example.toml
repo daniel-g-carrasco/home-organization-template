@@ -1,0 +1,18 @@
+# Settings for scripts/home-check. Copy to policies/home-check.toml and adapt.
+# Paths are relative to ~/data.
+
+# Folders kept on this machine only, on purpose (too large for the cloud, or
+# still to be sorted). Everything else outside a sync pair is reported.
+local_only_ok = [
+  "media/photos/raw",
+]
+
+# Loose files allowed in a domain root.
+allow_loose = []
+
+# Application state tolerated inside data.
+allow_state = []
+
+# Where your sync client keeps its list of pairs (JSON with pairs[].local).
+# Without this file the cloud coverage is not checked.
+# sync_config = "~/.config/your-sync-client/config.json"

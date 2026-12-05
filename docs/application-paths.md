@@ -33,7 +33,7 @@ Music     -> ~/data/media/audio
 Videos    -> ~/data/media/video
 Templates -> ~/data/templates
 Public    -> ~/data/shared
-Projects  -> ~/data/projects
+Projects  -> ~/dev
 ```
 
 GTK bookmarks are updated for file chooser sidebars and Nautilus.
