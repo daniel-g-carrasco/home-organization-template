@@ -1,0 +1,9 @@
+[Unit]
+Description=Check and rename camera roll files daily
+
+[Timer]
+OnCalendar=*-*-* 09:45:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

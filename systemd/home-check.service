@@ -1,0 +1,11 @@
+[Unit]
+Description=Notify on new home layout findings
+After=graphical-session.target camera-roll.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -IB %h/.local/bin/home-check --notify
+TimeoutStartSec=30min
+Nice=15
+IOSchedulingClass=idle
+UMask=0077

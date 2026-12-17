@@ -1,0 +1,286 @@
+#!/usr/bin/python3 -IB
+"""One encrypted external disk. The enabled systemd instance identifies the device."""
+import contextlib
+import json
+import os
+import signal
+import subprocess as sp
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from backup_disk import (
+    CONF,
+    HOME,
+    STATE,
+    Cancelled,
+    Interruptible,
+    Volume,
+    busy,
+    close_disk,
+    configure,
+    instance,
+    lock,
+)
+
+GUIDE = HERE.parent / 'docs/RESTORE.txt'
+STATUS = STATE / 'stato.json'
+LOG = STATE / 'ultimo.log'
+KEEP = CONF / 'resta-acceso'
+MAX_AGE = 7 * 86400
+INTERVAL = 3
+RETENTION = ['--keep-last', '5', '--keep-daily', '14', '--keep-weekly', '8',
+             '--keep-monthly', '24', '--keep-yearly', '10']
+SYSTEMCTL = ['systemctl', '--user', '--no-block']
+
+
+def empty_progress():
+    return {'percent': 0, 'eta': None, 'files_done': 0, 'total_files': 0, 'bytes_done': 0, 'total_bytes': 0, 'added': 0}
+
+
+def read_state():
+    if STATUS.exists():
+        return json.loads(STATUS.read_text())
+    # One-way migration of the two previous markers.
+    s = {'phase': 'idle', 'result': 'none', 'last_success': 0, 'verified_month': '', 'running': False,
+         'started': None, 'finished': None, **empty_progress()}
+    with contextlib.suppress(FileNotFoundError, ValueError):
+        stamp = (STATE / 'ultimo-riuscito').read_text().strip()
+        s.update(last_success=int(time.mktime(time.strptime(stamp, '%Y-%m-%d %H:%M:%S'))),
+                 result='ok', phase='done')
+    with contextlib.suppress(FileNotFoundError):
+        s['verified_month'] = (STATE / 'mese-verifica').read_text().strip()
+    return s
+
+
+def view(s, dev):
+    now = int(time.time())
+    age = max(0, now - s['last_success']) if s['last_success'] else None
+    return dict(s, age_seconds=age, overdue=age is None or age >= MAX_AGE,
+                connected=dev.exists(), keep=KEEP.exists(), max_age_seconds=MAX_AGE)
+
+
+def write_atomic(target, content, *, sync=False):
+    with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as tmp:
+        try:
+            tmp.write(content)
+            tmp.flush()
+            if sync:
+                os.fsync(tmp.fileno())
+            os.replace(tmp.name, target)
+        finally:
+            Path(tmp.name).unlink(missing_ok=True)
+
+
+def save(s, dev, **updates):
+    s.update(updates, updated=int(time.time()))
+    write_atomic(STATUS, json.dumps(view(s, dev)).encode())
+
+
+def progress(s, event):
+    kind = event.get('message_type')
+    if kind == 'status':
+        for key in ('total_bytes', 'bytes_done', 'total_files', 'files_done'):
+            if key in event:
+                s[key] = event[key]
+        s['eta'] = event.get('seconds_remaining')
+        s['percent'] = max(0, min(100, round(100 * event.get('percent_done', 0), 1)))
+    elif kind == 'summary':
+        files = event.get('total_files_processed', s.get('files_done', 0))
+        size = event.get('total_bytes_processed', s.get('bytes_done', 0))
+        s.update(total_files=files, files_done=files, total_bytes=size, bytes_done=size,
+                 percent=100, eta=0, added=event.get('data_added', 0))
+
+
+def notify(title, body, critical=False):
+    with contextlib.suppress(OSError, sp.TimeoutExpired):
+        sp.run(['notify-send', '-a', 'Backup', '-u', 'critical' if critical else 'normal',
+                title, body], check=False, timeout=10)
+
+
+def write_guide(root):
+    content = GUIDE.read_bytes()
+    target = root / GUIDE.name
+    if target.is_symlink() or (target.exists() and not target.is_file()):
+        raise RuntimeError('Unsafe recovery guide path')
+    if target.exists() and target.stat().st_size == len(content) and target.read_bytes() == content:
+        return
+    write_atomic(target, content, sync=True)
+
+
+class Job(Interruptible):
+    def __init__(self, dev, state):
+        super().__init__()
+        self.dev = dev
+        self.s = state
+
+    def phase(self, phase):
+        self.check()
+        print(time.strftime('%F %T'), phase, file=self.log, flush=True)
+        save(self.s, self.dev, phase=phase)
+
+    def restic(self, command, *args):
+        return self.run_restic(self.repo, command, *args, readonly=False, log=self.log,
+                               consume=self.events if command == 'backup' else None)
+
+    def events(self, stream):
+        last = -INTERVAL
+        for line in stream:
+            event = json.loads(line)
+            progress(self.s, event)
+            if event.get('message_type') != 'status':
+                self.log.write(line)
+                self.log.flush()
+            elif time.monotonic() - last >= INTERVAL:
+                save(self.s, self.dev)
+                last = time.monotonic()
+
+    def copy(self):
+        for name in ('luks.key', 'restic-password', 'esclusioni.txt'):
+            if not os.access(CONF / name, os.R_OK):
+                raise RuntimeError(f'Missing {name}')
+        self.check()
+        self.opened = True
+        self.repo = Volume(self.dev).open(self.check)
+        self.phase('backup')
+        self.restic('unlock', '-q')
+        rc = self.restic('backup', '--json', '--exclude-file', str(CONF / 'esclusioni.txt'),
+                         '--exclude-caches', '--one-file-system', '--tag', 'automatico', str(HOME))
+        if rc == 3:
+            return 'partial'
+        self.phase('cleanup')
+        self.restic('forget', *RETENTION, '-q')
+        month = time.strftime('%Y-%m')
+        monthly = self.s.get('verified_month') != month
+        if monthly:
+            self.restic('prune', '-q')
+        self.phase('check')
+        if monthly:
+            self.restic('check', '--read-data-subset=' + str(int(month[-2:]) % 6 + 1) + '/6', '-q')
+            self.s['verified_month'] = month
+        else:
+            self.restic('check', '-q')
+        return 'ok'
+
+    def run(self):
+        s = self.s
+        self.opened = False
+        self.repo = None
+        result = 'error'
+        save(s, self.dev, phase='unlock', started=int(time.time()), finished=None,
+             result='running', running=True, **empty_progress())
+        notify('Backup in progress', 'Keep the disk connected.')
+        try:
+            with LOG.open('w') as self.log:
+                print(time.strftime('%F %T'), 'unlock', file=self.log, flush=True)
+                try:
+                    result = self.copy()
+                except Cancelled:
+                    result = 'stopped'
+                except (OSError, ValueError, RuntimeError, sp.SubprocessError) as exc:
+                    print(f"{s['phase']}: {exc}", file=self.log)
+                finally:
+                    try:
+                        save(s, self.dev, phase='closing')
+                        if self.repo is not None:
+                            write_guide(self.repo.parent)
+                    finally:
+                        if self.opened:
+                            close_disk(self.dev, not KEEP.exists())
+        except (OSError, ValueError, RuntimeError, sp.SubprocessError) as exc:
+            with contextlib.suppress(OSError), LOG.open("a") as log:
+                print(f"{s['phase']}: {exc}", file=log)
+            print(f'Backup: {exc}', file=sys.stderr)
+            result = 'error'
+        now = int(time.time())
+        if self.cancelled and result == 'ok':
+            result = 'stopped'
+        if result == 'ok':
+            s['last_success'] = now
+        save(s, self.dev, phase='done' if result in ('ok', 'stopped') else 'error',
+             result=result, running=False, finished=now, eta=None)
+        with contextlib.suppress(OSError), LOG.open('a') as log:
+            print(time.strftime('%F %T'), result, file=log)
+        if result == 'ok':
+            notify('Backup complete', f"Added {s['added'] / 1048576:.1f} MiB. Disk closed.")
+        elif result == 'stopped':
+            notify('Backup stopped', 'Disk closed.')
+        else:
+            notify('Incomplete backup' if result == 'partial' else 'Backup failed',
+                   f'Check {LOG} and the service log.', True)
+        return 0 if result in ('ok', 'stopped') else 1
+
+
+@contextlib.contextmanager
+def inhibit():
+    # Keep Python as MainPID. Only it receives SIGTERM from systemd.
+    with sp.Popen(['systemd-inhibit', '--what=sleep:idle:handle-lid-switch',
+                   '--who=Backup', '--why=External disk backup', '/bin/sh', '-c',
+                   'echo ready && exec cat >/dev/null'], text=True, stdin=sp.PIPE, stdout=sp.PIPE) as guard:
+        try:
+            if guard.stdout.readline().strip() != 'ready':
+                raise RuntimeError('No sleep inhibitor')
+            yield
+        finally:
+            guard.stdin.close()
+
+
+def main(arg):
+    unit, dev = instance()
+    STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if arg == '--status':
+        s = read_state()
+        if s['running'] and not busy():
+            s.update(running=False, phase='error', result='error', eta=None)
+        print(json.dumps(view(s, dev)))
+        return 0
+    if arg == '--log':
+        return sp.call(['xdg-open', str(LOG)])
+    if arg == '--keep':
+        if KEEP.exists():
+            KEEP.unlink()
+        else:
+            KEEP.touch(mode=0o600, exist_ok=False)
+        return 0
+    if arg == '--stop':
+        return sp.call([*SYSTEMCTL, 'stop', unit])
+    if arg == '--start' and dev.exists() and not busy():
+        return sp.call([*SYSTEMCTL, 'start', unit])
+    if arg not in (str(dev), '--init', '--eject'):
+        raise RuntimeError('Unsupported request or disk unavailable')
+    with lock():
+        s = read_state()
+        if arg == '--init':
+            if not STATUS.exists():
+                save(s, dev)
+            return 0
+        if not dev.exists():
+            raise RuntimeError('Disk unavailable')
+        if arg == '--eject':
+            close_disk(dev, True)
+            if s['running']:
+                s.update(phase='error', result='error', eta=None)
+            save(s, dev, running=False)
+            return 0
+        job = Job(dev, s)
+        signal.signal(signal.SIGTERM, job.stop)
+        signal.signal(signal.SIGINT, job.stop)
+        try:
+            with inhibit():
+                return job.run()
+        except (OSError, ValueError, RuntimeError, sp.SubprocessError):
+            save(s, dev, phase='error', result='error', running=False, finished=int(time.time()))
+            notify('Backup failed', 'Check the service log.', True)
+            raise
+
+
+if __name__ == '__main__':
+    configure()
+    os.environ['RESTIC_PROGRESS_FPS'] = str(1 / INTERVAL)
+    try:
+        sys.exit(main(sys.argv[1] if len(sys.argv) == 2 else '--status'))
+    except (OSError, ValueError, RuntimeError, sp.SubprocessError) as error:
+        sys.exit(str(error))

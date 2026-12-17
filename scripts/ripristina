@@ -1,0 +1,162 @@
+#!/usr/bin/python3 -IB
+"""Recover one literal home path into a fresh private directory."""
+import argparse
+import re
+import signal
+import subprocess as sp
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import backup_disk as disk
+
+
+def arguments(argv):
+    p = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    p.add_argument('--list', action='store_true', help='open the disk and list snapshots')
+    p.add_argument('path', nargs='?', help='absolute path in the snapshot or relative to HOME')
+    p.add_argument('--snapshot', default='latest', help='snapshot ID (default: latest)')
+    p.add_argument('--dest', type=Path, help='new directory with an existing parent')
+    p.add_argument('--apply', action='store_true', help='actually restore the copy')
+    p.add_argument('--replace-original', action='store_true',
+                   help='compare, then ask before exchanging the original and the copy')
+    args = p.parse_args(argv)
+    if args.list:
+        if len(argv) != 1:
+            p.error('--list must be used alone')
+    elif not argv:
+        p.print_help()
+        print('\nDry run. No disk access. PATH alone previews a copy under ~/scratch/tests/.')
+    elif not args.path or not re.fullmatch('latest|[0-9a-f]{1,64}', args.snapshot):
+        p.error('supply a path and a valid snapshot ID or latest')
+    elif args.replace_original and args.dest:
+        p.error('replacement uses private storage and cannot be combined with --dest')
+    return args
+
+
+def source_path(name):
+    source = disk.HOME / Path(name).expanduser()
+    if '..' in source.parts or not source.is_relative_to(disk.HOME):
+        raise ValueError('Choose a path under HOME without ..')
+    return source
+
+
+def overlaps(a, b):
+    return a.is_relative_to(b) or b.is_relative_to(a)
+
+
+def check_original(source):
+    if (source.resolve(strict=True) != source or source.parent == disk.HOME or
+            overlaps(source, disk.STATE) or overlaps(source, disk.CONF) or
+            source == disk.HOME or source.is_mount() or not (source.is_file() or source.is_dir())):
+        raise ValueError('Choose an existing, non-symlink file or directory below a home subfolder')
+
+
+def destination(args, source):
+    if args.replace_original:
+        check_original(source)
+        base = disk.STATE / 'originals'
+    elif args.dest:
+        base = args.dest.expanduser().absolute()
+        if not base.parent.is_dir() or base.exists() or base.is_symlink() or '..' in base.parts:
+            raise ValueError('Destination must be new with an existing parent')
+    else:
+        base = disk.HOME / 'scratch/tests'
+    if base.resolve() != base or overlaps(base, source):
+        raise ValueError('Destination must be separate from the source with no symlink components')
+    return base
+
+
+def new_directory(base, specified, repo):
+    if base.resolve() != base or base.is_relative_to(repo.parent):
+        raise ValueError('Refusing a symlink or backup disk destination')
+    if specified:
+        base.mkdir(mode=0o700)
+        return base
+    base.mkdir(mode=0o700, parents=True, exist_ok=True)
+    return Path(tempfile.mkdtemp(dir=base, prefix='restore-'))
+
+
+def recover(job, args, source, base):
+    _, dev = disk.instance()
+    with disk.Volume(dev).reading(job.check) as repo:
+        if args.list:
+            return job.run_restic(repo, 'snapshots', readonly=True)
+        target = new_directory(base, args.dest is not None, repo)
+        print(f'New directory: {target}', flush=True)
+        # restic --include is a glob, even when passed as a single argv item.
+        leaf = re.sub(r'([\\*?\[\]])', r'\\\1', source.name)
+        job.run_restic(repo, 'restore', f'{args.snapshot}:{source.parent}', '--target', str(target),
+                       '--include', '/' + leaf, '--verify', '--overwrite', 'never', readonly=True)
+        copy = target / source.name
+        if list(target.iterdir()) != [copy]:
+            raise RuntimeError('No unique match. Inspect the new directory, original untouched')
+        return copy
+
+
+def compare_and_exchange(source, copy):
+    check_original(source)
+    if copy.is_symlink() or not (copy.is_file() or copy.is_dir()) or source.is_dir() != copy.is_dir():
+        raise ValueError('Type mismatch or symlink, original untouched')
+
+    def identity(path):
+        st = path.lstat()
+        return st.st_dev, st.st_ino, st.st_ctime_ns, st.st_size
+
+    before = (identity(source), identity(copy))
+    result = sp.run(['diff', '-qr', '--no-dereference', '--', source, copy], check=False)
+    if not result.returncode:
+        print('Identical contents. Keeping both copies without exchanging them.')
+        return
+    if result.returncode != 1:
+        result.check_returncode()
+    print(f'Different contents. The current version will be preserved at {copy}.')
+    if input(f'Type REPLACE to exchange {source} with the verified copy: ') != 'REPLACE':
+        print('Cancelled. Both copies retained.')
+        return
+    check_original(source)
+    if copy.is_symlink() or before != (identity(source), identity(copy)):
+        raise RuntimeError('A path changed after comparison. Review both copies first')
+    # Atomic on supported filesystems. No copy/delete fallback across devices.
+    sp.run(['mv', '--exchange', '--no-copy', '-T', '--', copy, source], check=True)
+    print(f'Restored {source}. Previous version: {copy}')
+
+
+def main(argv):
+    args = arguments(argv)
+    if not args.list and not args.path:
+        return
+    source = base = None
+    if args.path:
+        source = source_path(args.path)
+        base = destination(args, source)
+        print(f'{args.snapshot} {source} -> {base}' + ('' if args.dest else '/restore-XXXXXX'), flush=True)
+        if args.replace_original:
+            print('Compare with original and ask before exchanging the two versions.', flush=True)
+        if not args.apply:
+            print('Dry run. Add --apply to restore.')
+            return
+    job = disk.Interruptible()
+    with disk.lock():
+        previous = {sig: signal.signal(sig, job.stop) for sig in (signal.SIGTERM, signal.SIGINT)}
+        try:
+            copy = recover(job, args, source, base)
+        finally:
+            for sig, handler in previous.items():
+                signal.signal(sig, handler)
+        job.check()
+        if args.replace_original:
+            compare_and_exchange(source, copy)
+
+
+if __name__ == '__main__':
+    disk.configure()
+    try:
+        main(sys.argv[1:])
+    except BlockingIOError:
+        sys.exit('Backup disk busy')
+    except (KeyboardInterrupt, EOFError, disk.Cancelled):
+        sys.exit('Interrupted')
+    except (OSError, RuntimeError, ValueError, sp.SubprocessError) as error:
+        sys.exit(str(error))

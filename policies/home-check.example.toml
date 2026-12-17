@@ -16,3 +16,6 @@ allow_state = []
 # Where your sync client keeps its list of pairs (JSON with pairs[].local).
 # Without this file the cloud coverage is not checked.
 # sync_config = "~/.config/your-sync-client/config.json"
+
+# Folder under inbox/00-review used only when manually applying undated items.
+# undated_folder = "undated"

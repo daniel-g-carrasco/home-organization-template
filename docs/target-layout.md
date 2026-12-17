@@ -75,7 +75,7 @@ Inside a domain, files are organised by object, not by kind of document.
   work/               see "Work" below
   community/          one folder per association or group
   technology/         devices/ network/ servers/ services/ security/ reference/ archive/
-  library/            books/ fonts/ games/ software/ travel/
+  library/            books/ fonts/ games/ software/ travel/ recipes/
   media/
     photos/           camera-roll/YYYY/, raw/, albums/, screenshots/, 00-review/
     audio/            music/ (other people's albums), music-projects/ (own work)
@@ -89,11 +89,12 @@ Inside a domain, files are organised by object, not by kind of document.
 
 ~/scratch/
   downloads/
-  screenshots/
-  mobile/
-    phone/
-    tablet/
-  media-cache/
+  desktop/
+  work/
+  tests/
+  tools/
+    mobile/
+    media-cache/
 ```
 
 `scripts/bootstrap-layout` creates the domains and classes only. Objects (a
@@ -137,6 +138,7 @@ the name stay in the folder root.
 Suggested mapping:
 
 ```text
+XDG_DESKTOP_DIR      -> ~/scratch/desktop
 XDG_DOWNLOAD_DIR     -> ~/scratch/downloads
 XDG_DOCUMENTS_DIR    -> ~/data/personal
 XDG_PICTURES_DIR     -> ~/data/media/photos
@@ -159,12 +161,12 @@ nautilus -q
 
 ## Mobile Devices
 
-Use `scratch/mobile` for transient device exchange. A file imported from a
+Use `scratch/tools/mobile` for transient device exchange. A file imported from a
 device that is worth keeping goes into `data/inbox`, then into its object.
 
 ```text
-scratch/mobile/phone/
-scratch/mobile/tablet/
+scratch/tools/mobile/phone/
+scratch/tools/mobile/tablet/
 ```
 
 ## Technology
@@ -218,3 +220,96 @@ restructuring it.
   other.
 - Some clients treat an emptied pair as something to repair, not as a wipe:
   retire the pair first, then clean up the remote folder.
+
+## Writing from other projects
+
+Read the home-layout skill before creating a folder anywhere in the home
+directory or saving a result outside the working repository. Recommend a path
+that follows this layout. Label exceptions and get agreement first. Keep new
+files and folders out of the home root, data root and domain roots. Find the
+existing class and add the object there. Automated intake can still receive
+documents in the inbox. Use `inbox/00-review/<object>` for manual review.
+
+- A large local collection belongs in its object, such as
+  `library/games/<system>`. Check the actual sync roots. Before copying, verify
+  a precise exclusion relative to the pair (for example `- /games/<system>/**`
+  for a library pair using rclone filters) or confirm the folder is outside
+  all pairs. A filter change may require a new alignment. Review the preview
+  and keep a separate copy. An exclusion cannot protect secrets.
+- Keep deliverables with their project. For a page to open in a sandboxed
+  browser, copy the page and its assets to `~/scratch/downloads/<object>`.
+  Verify browser access and keep the original somewhere durable.
+- Start assistants from a repository or a disposable workspace. If already in
+  data, change the working directory and pass explicit input paths. Redirect
+  output before running tools. Use scratch for rebuildable output,
+  `~/.cache/<tool>` for caches and `~/.local/state/<tool>` for state.
+  Use `python3 -B` or `RUFF_CACHE_DIR` where appropriate. Preserve any
+  attachments and settings until the owner reviews them.
+- Use the password manager for safekeeping. When a service needs a secret on
+  disk, use the system credential store or `~/.config/<tool>` with mode 700
+  for the directory and 600 for files. Never print the values.
+
+## Daily checks
+
+Optional on Linux with systemd user services, Python 3.11+, `notify-send`,
+`exiv2` and `ffprobe` on the user manager's search path. Confirm the local
+time zone, paths and backups first. Adapt `policies/home-check.example.toml`
+as `policies/home-check.toml`. From the checkout, inspect both reports.
+
+```bash
+/usr/bin/python3 -IB scripts/home-check
+/usr/bin/python3 -IB scripts/media/reorder_roll.py
+cat ~/.cache/home-organization/roll-{plan,duplicates}.tsv
+```
+
+The check returns 1 for findings. The camera plan uses local capture time.
+Automatic mode stops the whole batch and sends a notification for duplicates,
+years outside 2000 through the current year, or unclassified files including
+those without a capture date. Recent writes (five minutes) and empty files
+defer the batch. Manual `--apply` without `--automatic` bypasses these checks
+and can send undated files to review. Inspect both reports before using it.
+
+At 09:45 the roll service builds and checks a single plan, then renames at
+most 200 files and at most one tenth of the local roll. It leaves existing
+destinations and empty directories intact. A sync client may count renames
+as deletions. Its last synced count and other pending changes determine its
+actual limit. Review any stop in the client.
+
+At 10:15 the layout service compares all findings by category and path with
+`~/.local/state/home-organization/findings.json`. The first run of `--notify`
+records a silent baseline. Subsequent runs report additions only, without
+listing filenames in notifications. Both timers catch up after missed runs.
+
+To opt in after reviewing the plan, link the files from the checkout.
+Check for existing links first. The last command enables real renames.
+
+```bash
+mkdir -p ~/.local/bin ~/.config/systemd/user
+ln -s "$PWD/scripts/home-check" ~/.local/bin/home-check
+ln -s "$PWD/scripts/media/reorder_roll.py" ~/.local/bin/camera-roll
+ln -s "$PWD"/systemd/{home-check,camera-roll}.{timer,service} ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user start home-check.service
+systemctl --user enable --now home-check.timer camera-roll.timer
+```
+
+Use `systemctl --user list-timers home-check.timer camera-roll.timer` to
+check the schedule and `systemctl --user disable --now camera-roll.timer`
+to stop future renames. Run `python3 -IB tests/test_daily.py` for isolated tests.
+
+## Disposable workspace
+
+Use `~/scratch/downloads` for browser access and `desktop` for desktop items.
+Put drafts and exports under `work/<job>`, reusable disposable material under
+`tools/<tool>` and test profiles or virtual environments under `tests/<bench>`.
+Name each directory for its task. Keep unique originals in durable storage.
+The daily check reports misplaced entries and items with no changes anywhere
+in the tree for 30 days (override `scratch_max_days` in the policy).
+Review sizes, copies, dependencies and open handles. Leave anything open or
+changed within 48 hours in place. Never delete without an approved list.
+
+XDG music and pictures cover the entire audio and photos collections. The
+file manager can point more directly to the music collection, camera roll
+and screenshots. Keep application permissions and capture paths intact.
+See [external backup](external-backup.md) for exclusions, the disk indicator,
+verified restores and recovery on a replacement computer.

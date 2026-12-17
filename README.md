@@ -107,6 +107,9 @@ scripts/inbox-triage
   files, application state and secrets inside `data`, media off the naming
   pattern, folders outside every sync pair); settings in
   `policies/home-check.example.toml`.
+- `systemd/home-check.timer` and `systemd/camera-roll.timer` provide optional
+  daily checks and guarded renaming. Read [setup and limits](docs/target-layout.md#daily-checks)
+  and inspect the plan from `scripts/media/reorder_roll.py` before enabling.
 - `llm/skills/home-layout/SKILL.md`, `scripts/install-llm-skill`: the short
   version of the rules for AI assistants (Claude Code, Codex and others), to
   adapt to your tree and link into their skill folders.

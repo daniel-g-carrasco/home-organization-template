@@ -35,11 +35,17 @@ user_dirs="$config_dir/user-dirs.dirs"
 gtk3_bookmarks="$config_dir/gtk-3.0/bookmarks"
 gtk4_bookmarks="$config_dir/gtk-4.0/bookmarks"
 
+music="$home/data/media/audio/music"
+if [[ -d "$home/data/media/music" ]]; then
+  music="$home/data/media/music"
+fi
+
 bookmark_lines=(
   "file://$home/data/personal Documents"
   "file://$home/scratch/downloads Downloads"
-  "file://$home/data/media/photos Pictures"
-  "file://$home/data/media/audio Music"
+  "file://$home/data/media/photos/camera-roll Pictures"
+  "file://$home/data/media/photos/screenshots Screenshots"
+  "file://$music Music"
   "file://$home/data/media/video Videos"
   "file://$home/data/shared Shared"
   "file://$home/data/work Work"
@@ -48,6 +54,10 @@ bookmark_lines=(
 )
 
 required_dirs=(
+  "$home/scratch/desktop"
+  "$home/data/media/photos/camera-roll"
+  "$home/data/media/photos/screenshots"
+  "$music"
   "$home/scratch/downloads"
   "$home/data/templates"
   "$home/data/shared"
@@ -62,7 +72,7 @@ required_dirs=(
 
 print_plan() {
   cat <<EOF
-XDG_DESKTOP_DIR=$home/
+XDG_DESKTOP_DIR=$home/scratch/desktop
 XDG_DOWNLOAD_DIR=$home/scratch/downloads
 XDG_TEMPLATES_DIR=$home/data/templates
 XDG_PUBLICSHARE_DIR=$home/data/shared
@@ -118,7 +128,8 @@ backup_file "$user_dirs" "$ts"
 backup_file "$gtk3_bookmarks" "$ts"
 backup_file "$gtk4_bookmarks" "$ts"
 
-xdg-user-dirs-update --set DESKTOP "$home/"
+export HOME="$home" XDG_CONFIG_HOME="$config_dir"
+xdg-user-dirs-update --set DESKTOP "$home/scratch/desktop"
 xdg-user-dirs-update --set DOWNLOAD "$home/scratch/downloads"
 xdg-user-dirs-update --set TEMPLATES "$home/data/templates"
 xdg-user-dirs-update --set PUBLICSHARE "$home/data/shared"
@@ -132,4 +143,4 @@ write_bookmarks "$gtk3_bookmarks"
 write_bookmarks "$gtk4_bookmarks"
 
 printf 'Updated XDG user directories and GTK bookmarks for %s\n' "$home"
-printf 'Restart Nautilus with: nautilus -q\n'
+printf 'Reopen the file manager when convenient.\n'

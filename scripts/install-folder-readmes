@@ -120,7 +120,7 @@ GUIDES: tuple[FolderGuide, ...] = (
         (
             "`photos`: camera roll, RAW, albums, screenshots.",
             "`audio`: `music` is other people's albums, `music-projects` is own work.",
-            "`video`: `movies`, `screencasts`, `projects` (caches and proxies stay in `~/scratch`).",
+            "`video`: `movies`, `screencasts`, `projects` (caches and proxies stay in `~/scratch/tools/media-cache`).",
             "`recordings`: audio and voice recordings, by year.",
             "Media and recordings are named date first: `YYYY-MM-DD_HH-MM-SS[_tag].ext`.",
         ),

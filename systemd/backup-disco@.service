@@ -1,0 +1,15 @@
+[Unit]
+Description=External home backup on %f
+ConditionPathExists=%f
+
+[Service]
+Type=oneshot
+TimeoutStartSec=infinity
+TimeoutStopSec=infinity
+KillMode=mixed
+Nice=10
+UMask=0077
+ExecStart=%h/.local/bin/backup-disco %f
+
+[Install]
+WantedBy=%i.device default.target

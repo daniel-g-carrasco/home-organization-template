@@ -89,10 +89,14 @@ dirs=(
   "$home/data/archive/projects"
   "$home/dev"
   "$home/scratch/downloads"
+  "$home/scratch/desktop"
+  "$home/scratch/work"
+  "$home/scratch/tools"
+  "$home/scratch/tests"
   "$home/data/media/photos/screenshots"
-  "$home/scratch/mobile/phone"
-  "$home/scratch/mobile/tablet"
-  "$home/scratch/media-cache"
+  "$home/scratch/tools/mobile/phone"
+  "$home/scratch/tools/mobile/tablet"
+  "$home/scratch/tools/media-cache"
 )
 
 if ((dry_run)); then
