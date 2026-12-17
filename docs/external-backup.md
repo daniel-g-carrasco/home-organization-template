@@ -10,35 +10,39 @@ Do not place keys in a repository, synchronized data or scratch.
 
 Requires Linux, Python 3.11+, systemd user services, util-linux, UDisks,
 restic, notify-send and xdg-open. Confirm that restic is in the service PATH.
-Prepare `~/.config/backup-disco` privately (directory mode 700, files 600).
+Prepare `~/.config/backup-disk` privately (directory mode 700, files 600).
 Provide `luks.key` for the volume, `restic-password` for the repository
-and `esclusioni.txt` with reviewed restic patterns from `policies/restic-exclude.example`. Exclude the credentials,
+and `exclude.txt` with reviewed restic patterns from `policies/restic-exclude.example`. Exclude the credentials,
 scratch and disposable caches. Keep independent copies of irreplaceable files.
 Verify the UUID of the **encrypted partition**. Never replace a live script
 or unit during a job. With the disk disconnected, from the checkout run
 
 ```bash
 install -d ~/.local/bin ~/.config/systemd/user
-ln -s "$PWD/scripts/backup-disco" ~/.local/bin/backup-disco
-ln -s "$PWD/scripts/ripristina" ~/.local/bin/ripristina
-install -m 644 systemd/backup-disco@.service ~/.config/systemd/user/
+ln -s "$PWD/scripts/backup-disk" ~/.local/bin/backup-disk
+ln -s "$PWD/scripts/backup-restore" ~/.local/bin/backup-restore
+install -m 644 systemd/backup-disk@.service ~/.config/systemd/user/
 systemctl --user daemon-reload
-unit="backup-disco@$(systemd-escape -p "/dev/disk/by-uuid/$UUID").service"
+unit="backup-disk@$(systemd-escape -p "/dev/disk/by-uuid/$UUID").service"
 systemctl --user enable "$unit"
-~/.local/bin/backup-disco --init
-~/.local/bin/backup-disco --status
+~/.local/bin/backup-disk --init
+~/.local/bin/backup-disk --status
 ```
 
 Set `UUID` first. Enable exactly one instance. The unit runs on device
-appearance or login if already connected. On upgrades retain existing links.
-`--init` imports the two old success and monthly markers only when there is
-no JSON state. The old script also marked incomplete reads as successes.
+appearance or login if already connected. When upgrading, first disable the
+previous instance with the disk disconnected. Move the private configuration
+and state directories, keep `state.json` intact and update both command links.
+Check that `exclude.txt` covers the new credentials directory before enabling
+the service. Install the matching panel plugin and verify `backup-disk --status`.
+`--init` imports `last-success` and `verified-month` from the state directory
+only when there is no JSON state. The old script also marked incomplete reads as successes.
 Check the previous run before relying on that timestamp.
 
 ## Operation
 
-The sole state is `~/.local/state/backup-disco/stato.json`, atomically replaced
-by the script. Use `--status` for a fresh view including elapsed age, connection
+The sole state is `~/.local/state/backup-disk/state.json`, atomically replaced
+by the script. Use `backup-disk --status` for a fresh view including elapsed age, connection
 and the keep switch. A missing success or one at least seven days old is overdue.
 Only the script decides this. A stale running flag without a lock becomes an
 error in the view. Phase transitions are immediate. During the copy, restic
@@ -53,10 +57,10 @@ the retention policy in the script and a monthly prune with rotating data check.
 The other runs check repository metadata. The job inhibits sleep until closure.
 Use the normal stop command and wait for closure before unplugging.
 
-`--keep` toggles `~/.config/backup-disco/resta-acceso`. It only skips power-off.
+`--keep` toggles `~/.config/backup-disk/keep-powered-on`. It only skips power-off.
 The job still unmounts and locks the disk. `--eject` requires an idle job,
 then unmounts, locks and powers down, stopping on failure. `--log` opens
-`ultimo.log`. For startup or closure failures also inspect
+`last.log`. For startup or closure failures also inspect
 `journalctl --user -u "$unit"` privately. Logs may contain file names.
 
 ## Scope and retention
@@ -66,7 +70,7 @@ The recovery example assumes LUKS2 with a passphrase slot held in an
 independent password vault and a second key slot for the unattended job.
 Store the separate restic password in the vault too. Record the outer
 partition UUID and the inner filesystem UUID independently. The top-level
-filesystem in the [recovery sheet](RESTORE.txt) is ext4. Adapt the sheet
+filesystem in the [recovery sheet](RESTORE-README.txt) is ext4. Adapt the sheet
 before deployment if the filesystem or layout differs.
 
 The [example exclusions](../policies/restic-exclude.example) keep recovery
@@ -90,9 +94,9 @@ packs were read. Schedule a separate full read if needed.
 ## Recover a file or directory
 
 Keep the entire checkout, including [backup_disk.py](../scripts/backup_disk.py)
-and [RESTORE.txt](RESTORE.txt). Both commands locate these via the resolved
+and [RESTORE-README.txt](RESTORE-README.txt). Both commands locate these via the resolved
 script path. Use current restic with `restore --verify --overwrite never`.
-Run `ripristina` with no arguments for usage. A path alone prints a plan
+Run `backup-restore` with no arguments for usage. A path alone prints a plan
 without touching the disk. Relative paths start at the home directory.
 
 If you need to recover before another automatic backup, start with the disk
@@ -111,14 +115,14 @@ Check the time and outcome before accepting `latest`. Replace the sample
 paths and ID with values from the chosen snapshot.
 
 ```bash
-ripristina --list
-ripristina data/library/books/notes.txt
-ripristina data/library/books/notes.txt --apply
-ripristina data/library/books --snapshot 0123abcd --dest "$HOME/scratch/tests/books-copy" --apply
+backup-restore --list
+backup-restore data/library/books/notes.txt
+backup-restore data/library/books/notes.txt --apply
+backup-restore data/library/books --snapshot 0123abcd --dest "$HOME/scratch/tests/books-copy" --apply
 diff -qr --no-dereference "$HOME/data/library/books" "$HOME/scratch/tests/books-copy/books"
 ```
 
-[The restore command](../scripts/ripristina) shares the job lock with backup
+[The restore command](../scripts/backup-restore) shares the job lock with backup
 and eject. It uses the local key if the volume is locked, requests read-only
 access for new mappings and mounts, and releases only what it opened, even
 on failure. A pre-existing mount is left as found. No other writers may
@@ -133,10 +137,10 @@ Stop all writers and pause sync before replacing a version. Review downstream
 deletions that a folder replacement might trigger. Only when needed, use
 
 ```bash
-ripristina data/library/books/notes.txt --snapshot 0123abcd --replace-original --apply
+backup-restore data/library/books/notes.txt --snapshot 0123abcd --replace-original --apply
 ```
 
-This instead stages in `~/.local/state/backup-disco/originals/restore-*`.
+This instead stages in `~/.local/state/backup-disk/originals/restore-*`.
 After the read session closes, GNU `diff -qr --no-dereference` compares
 contents. Errors or identical contents stop the exchange. Type `REPLACE`
 only after reviewing differences. The [atomic exchange](https://www.gnu.org/software/coreutils/manual/html_node/mv-invocation.html)
@@ -145,12 +149,12 @@ filesystem. The previous version stays at the printed staging path.
 The home root, direct children, backup configuration and state, symlink
 paths and mount points are protected. Avoid nested mounts.
 
-Once done, safely eject with `backup-disco --eject`. Disconnect, then run
+Once done, safely eject with `backup-disk --eject`. Disconnect, then run
 `systemctl --user unmask --runtime "$unit"` only if you applied the mask.
 
 ## Recovery without the original computer
 
-Keep an independent copy of the [Linux recovery instructions](RESTORE.txt).
+Keep an independent copy of the [Linux recovery instructions](RESTORE-README.txt).
 The backup writes this sheet at the root of the unlocked volume before
 unmounting, replacing it atomically only if its bytes changed. It cannot be read
 from the encrypted disk before unlocking. No executable is bundled. Obtain

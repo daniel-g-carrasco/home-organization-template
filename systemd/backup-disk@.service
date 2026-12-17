@@ -9,7 +9,7 @@ TimeoutStopSec=infinity
 KillMode=mixed
 Nice=10
 UMask=0077
-ExecStart=%h/.local/bin/backup-disco %f
+ExecStart=%h/.local/bin/backup-disk %f
 
 [Install]
 WantedBy=%i.device default.target

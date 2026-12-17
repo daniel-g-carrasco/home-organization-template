@@ -26,10 +26,11 @@ from backup_disk import (
     lock,
 )
 
-GUIDE = HERE.parent / 'docs/RESTORE.txt'
-STATUS = STATE / 'stato.json'
-LOG = STATE / 'ultimo.log'
-KEEP = CONF / 'resta-acceso'
+GUIDE = HERE.parent / 'docs/RESTORE-README.txt'
+STATUS = STATE / 'state.json'
+LOG = STATE / 'last.log'
+KEEP = CONF / 'keep-powered-on'
+EXCLUDE = CONF / 'exclude.txt'
 MAX_AGE = 7 * 86400
 INTERVAL = 3
 RETENTION = ['--keep-last', '5', '--keep-daily', '14', '--keep-weekly', '8',
@@ -48,11 +49,11 @@ def read_state():
     s = {'phase': 'idle', 'result': 'none', 'last_success': 0, 'verified_month': '', 'running': False,
          'started': None, 'finished': None, **empty_progress()}
     with contextlib.suppress(FileNotFoundError, ValueError):
-        stamp = (STATE / 'ultimo-riuscito').read_text().strip()
+        stamp = (STATE / 'last-success').read_text().strip()
         s.update(last_success=int(time.mktime(time.strptime(stamp, '%Y-%m-%d %H:%M:%S'))),
                  result='ok', phase='done')
     with contextlib.suppress(FileNotFoundError):
-        s['verified_month'] = (STATE / 'mese-verifica').read_text().strip()
+        s['verified_month'] = (STATE / 'verified-month').read_text().strip()
     return s
 
 
@@ -139,16 +140,16 @@ class Job(Interruptible):
                 last = time.monotonic()
 
     def copy(self):
-        for name in ('luks.key', 'restic-password', 'esclusioni.txt'):
-            if not os.access(CONF / name, os.R_OK):
-                raise RuntimeError(f'Missing {name}')
+        for path in (CONF / 'luks.key', CONF / 'restic-password', EXCLUDE):
+            if not os.access(path, os.R_OK):
+                raise RuntimeError(f'Missing {path.name}')
         self.check()
         self.opened = True
         self.repo = Volume(self.dev).open(self.check)
         self.phase('backup')
         self.restic('unlock', '-q')
-        rc = self.restic('backup', '--json', '--exclude-file', str(CONF / 'esclusioni.txt'),
-                         '--exclude-caches', '--one-file-system', '--tag', 'automatico', str(HOME))
+        rc = self.restic('backup', '--json', '--exclude-file', str(EXCLUDE),
+                         '--exclude-caches', '--one-file-system', '--tag', 'automatic', str(HOME))
         if rc == 3:
             return 'partial'
         self.phase('cleanup')

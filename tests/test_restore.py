@@ -13,7 +13,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-SCRIPT = Path(__file__).resolve().parents[1] / 'scripts/ripristina'
+SCRIPT = Path(__file__).resolve().parents[1] / 'scripts/backup-restore'
 loader = importlib.machinery.SourceFileLoader('restore', str(SCRIPT))
 restore = importlib.util.module_from_spec(importlib.util.spec_from_loader('restore', loader))
 loader.exec_module(restore)
@@ -32,8 +32,8 @@ class VolumeTest(unittest.TestCase):
         self.root = base / 'volume'
         self.repo = self.root / 'restic'
         self.repo.mkdir(parents=True)
-        self.state = self.home / '.local/state/backup-disco'
-        self.config = self.home / '.config/backup-disco'
+        self.state = self.home / '.local/state/backup-disk'
+        self.config = self.home / '.config/backup-disk'
         self.config.mkdir(parents=True)
         self.calls = []
         self.clear = self.mounted = False
@@ -107,7 +107,7 @@ class Safety(VolumeTest):
                 restore.main(['--list'])
             self.assertEqual(self.calls, expected)
             self.assertEqual((self.clear, self.mounted), initial)
-        self.assertFalse((self.state / 'stato.json').exists())
+        self.assertFalse((self.state / 'state.json').exists())
 
     def test_signal_and_failed_unmount(self):
         self.reader.side_effect = lambda *_, **kw: signal.raise_signal(signal.SIGTERM)
@@ -218,7 +218,7 @@ class Integration(VolumeTest):
             self.assertEqual(item.read_text(), 'first')
             old = next((self.state / 'originals').iterdir()) / item.name
             self.assertEqual(old.read_text(), 'second version')
-        self.assertFalse((self.state / 'stato.json').exists())
+        self.assertFalse((self.state / 'state.json').exists())
         self.assertFalse(self.clear or self.mounted)
 
 

@@ -1,5 +1,5 @@
 # Review these restic patterns before enabling the unit.
-$HOME/.config/backup-disco
+$HOME/.config/backup-disk
 $HOME/scratch
 $HOME/.cache
 $HOME/.local/share/Trash

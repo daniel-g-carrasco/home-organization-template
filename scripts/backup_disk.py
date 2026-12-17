@@ -9,9 +9,10 @@ import subprocess as sp
 import time
 from pathlib import Path
 
+NAME = 'backup-disk'
 HOME = Path.home()
-CONF = Path(os.getenv('XDG_CONFIG_HOME', HOME / '.config')) / 'backup-disco'
-STATE = Path(os.getenv('XDG_STATE_HOME', HOME / '.local/state')) / 'backup-disco'
+CONF = Path(os.getenv('XDG_CONFIG_HOME', HOME / '.config')) / NAME
+STATE = Path(os.getenv('XDG_STATE_HOME', HOME / '.local/state')) / NAME
 
 
 def configure():
@@ -44,9 +45,9 @@ def output(*args):
 
 
 def instance():
-    units = list((CONF.parent / 'systemd/user/default.target.wants').glob('backup-disco@*.service'))
+    units = list((CONF.parent / 'systemd/user/default.target.wants').glob(f'{NAME}@*.service'))
     if len(units) != 1:
-        raise RuntimeError('Expected exactly one enabled backup-disco instance')
+        raise RuntimeError(f'Expected exactly one enabled {NAME} instance')
     unit = units[0].name
     path = output('systemd-escape', '-up', unit.split('@')[1].removesuffix('.service'))
     if not re.fullmatch(r'/dev/disk/by-uuid/[a-fA-F0-9-]+', path):

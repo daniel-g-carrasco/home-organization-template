@@ -30,7 +30,7 @@ shutdown or for a different filesystem.
 
   M=$(sudo mktemp -d /mnt/backup.XXXXXXXX)
   sudo mount -t ext4 -o ro,noload,nosuid,nodev,noexec /dev/mapper/backup-recovery "$M"
-  sudo cat "$M/RESTORE.txt"
+  sudo cat "$M/RESTORE-README.txt"
 
 3. Use the same shell and a system-wide restic available to sudo. Enter
 the repository password when restic asks. Use --no-lock only with no writers.

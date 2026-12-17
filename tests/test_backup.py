@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-SCRIPT = Path(__file__).resolve().parents[1] / 'scripts/backup-disco'
+SCRIPT = Path(__file__).resolve().parents[1] / 'scripts/backup-disk'
 loader = importlib.machinery.SourceFileLoader('backup', str(SCRIPT))
 module = importlib.util.module_from_spec(importlib.util.spec_from_loader('backup', loader))
 loader.exec_module(module)
@@ -24,11 +24,11 @@ class Backup(unittest.TestCase):
         home = self.home = Path(tmp.name)
         self.dev = home / 'fake'
         self.dev.touch()
-        self.state = home / '.local/state/backup-disco'
+        self.state = home / '.local/state/backup-disk'
         self.state.mkdir(parents=True)
-        self.conf = home / '.config/backup-disco'
+        self.conf = home / '.config/backup-disk'
         self.conf.mkdir(parents=True)
-        for name in ('luks.key', 'restic-password', 'esclusioni.txt'):
+        for name in ('luks.key', 'restic-password', 'exclude.txt'):
             (self.conf / name).touch()
         (home / 'restic/config').parent.mkdir()
         (home / 'restic/config').touch()
@@ -79,7 +79,7 @@ sys.exit(m['main'](sys.argv[2]))'''
         return out
 
     def status(self):
-        return json.loads((self.state / 'stato.json').read_text())
+        return json.loads((self.state / 'state.json').read_text())
 
     def actions(self):
         return (self.home / 'actions').read_text()
@@ -88,6 +88,7 @@ sys.exit(m['main'](sys.argv[2]))'''
         self.run_job()
         s = self.status()
         self.assertEqual((s['result'], s['percent'], s['bytes_done'], s['files_done']), ('ok', 100, 1024, 22))
+        self.assertTrue((self.state / 'last.log').is_file())
         self.assertIn('prune', self.actions())
         self.run_job()
         self.assertEqual(self.actions().count('prune'), 1)
@@ -112,7 +113,7 @@ sys.exit(m['main'](sys.argv[2]))'''
         self.assertEqual(self.actions(), actions)
 
     def test_recovery_guide(self):
-        target = self.home / module.GUIDE.name
+        target = self.home / 'RESTORE-README.txt'
         self.run_job()
         self.assertEqual(target.read_bytes(), module.GUIDE.read_bytes())
         before = target.stat()
@@ -136,6 +137,30 @@ sys.exit(m['main'](sys.argv[2]))'''
         self.assertIn('notify-send', self.actions())
         self.assertNotIn('udisksctl', self.actions())
 
+    def test_installed_names_and_status(self):
+        # Exercise the real instance lookup and the installed command via a link.
+        unit = 'backup-disk@fake.service'
+        wants = self.conf.parent / 'systemd/user/default.target.wants'
+        wants.mkdir(parents=True)
+        (wants / unit).touch()
+        (self.bin / 'systemd-escape').write_text(
+            '#!/bin/bash\necho /dev/disk/by-uuid/00000000-0000-0000-0000-000000000000\n')
+        tool = self.bin / 'backup-disk'
+        tool.symlink_to(SCRIPT)
+        stored = self.state / 'state.json'
+        now = int(time.time())
+        record = {'phase': 'done', 'running': False, 'result': 'ok',
+                  'last_success': now, 'verified_month': '2000-01', 'added': 512}
+        stored.write_text(json.dumps(record))
+        (self.conf / 'keep-powered-on').touch()
+        view = json.loads(subprocess.check_output([tool, '--status'], env=self.env))
+        self.assertTrue(view['keep'])
+        self.assertFalse(view['overdue'])
+        self.assertEqual(view['max_age_seconds'], module.MAX_AGE)
+        self.assertEqual({k: view[k] for k in record}, record)
+        self.assertEqual(self.status(), record)
+        self.assertFalse((self.home / 'actions').exists())
+
     def test_age_and_disconnection(self):
         self.run_job('--init')
         initial = self.status()
@@ -153,7 +178,7 @@ sys.exit(m['main'](sys.argv[2]))'''
         self.run_job('--init')
         state = self.status()
         state.update(running=True, phase='backup')
-        (self.state / 'stato.json').write_text(json.dumps(state))
+        (self.state / 'state.json').write_text(json.dumps(state))
         status = json.loads(self.run_job('--status'))
         self.assertFalse(status['running'])
         self.assertEqual(status['phase'], 'error')
@@ -184,7 +209,7 @@ sys.exit(m['main'](sys.argv[2]))'''
         self.assertNotIn('forget', a)
 
     def test_failed_check_preserves_success(self):
-        (self.state / 'ultimo-riuscito').write_text('2020-01-02 12:00:00')
+        (self.state / 'last-success').write_text('2020-01-02 12:00:00')
         self.run_job('--init')
         last = self.status()['last_success']
         self.assertTrue(last and self.status()['overdue'])
@@ -205,7 +230,7 @@ sys.exit(m['main'](sys.argv[2]))'''
         self.run_job('--eject')
         self.assertIn('power-off', self.actions())
         self.run_job('--keep')
-        self.assertFalse((self.conf / 'resta-acceso').exists())
+        self.assertFalse((self.conf / 'keep-powered-on').exists())
         self.run_job('--log')
         self.run_job('--start')
         self.run_job('--stop')
